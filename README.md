@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="pix-contemplative.svg" alt="Pix in analyst mode, the Vulnesis mascot" width="120">
+  <img src="strix-contemplative.svg" alt="Strix in analyst mode, the Vulnesis mascot" width="120">
 </p>
 
 # malscan-engine
