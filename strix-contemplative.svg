@@ -117,7 +117,7 @@
     @keyframes puff { 0%{ opacity:0; transform: translateY(6px) scale(.6) } 30%{ opacity:1; transform: translateY(0) scale(1) } 70%{ opacity:1 } 100%{ opacity:0; transform: translateY(-8px) scale(.9) } }
 
     @media (prefers-reduced-motion: reduce){
-      #strix,#jaw,#owing,#lidL,#reticle,#vscan,#term,#brackets,#dataA,#dataB,#led,#pupils,#leadglow,#conduit,.think{ animation:none } .think{ opacity:.9 }
+      #strix,#jaw,#owing,#lidL,#reticle,#vscan,#term,#brackets,#dataA,#dataB,#led,#pupils,#leadglow,#conduit,#t1,#t2,#t3{ animation:none } .think{ opacity:.9 }
     }
     #seam { animation: seam 2.8s ease-in-out infinite; }
     @keyframes seam { 0%,100%{ opacity:.5 } 50%{ opacity:1 } }
