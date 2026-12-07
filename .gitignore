@@ -7,5 +7,5 @@
 
 # Vulnesis CLI local state / scan output
 .vulnetix/
-!.vulnetix/workflow.yaml
-!.vulnetix/workflow.yaml
+.vulnesis/*
+!.vulnesis/workflow.yaml
