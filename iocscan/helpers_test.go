@@ -47,18 +47,24 @@ func makeBundle(inds ...tind) string {
 		}
 		objs = append(objs, obj)
 	}
-	b, _ := json.Marshal(map[string]any{"type": "bundle", "id": "bundle--b", "objects": objs})
+	b, err := json.Marshal(map[string]any{"type": "bundle", "id": "bundle--b", "objects": objs})
+	if err != nil {
+		panic(err) // static test data; cannot fail
+	}
 	return string(b)
 }
 
 // buildIndex marshals an index.json referencing the given feeds.
 func buildIndex(base string, feeds []Feed) string {
-	b, _ := json.Marshal(Index{
+	b, err := json.Marshal(Index{
 		BaseURL:   base,
 		Feeds:     feeds,
 		Generated: "2026-06-26T06:01:06Z",
 		License:   "AGPL-3.0-or-later",
 	})
+	if err != nil {
+		panic(err) // static test data; cannot fail
+	}
 	return string(b)
 }
 
@@ -86,7 +92,9 @@ func newStixTestServer(t *testing.T) *stixTestServer {
 				http.NotFound(w, r)
 				return
 			}
-			_, _ = io.WriteString(w, s.indexBody)
+			if _, err := io.WriteString(w, s.indexBody); err != nil {
+				t.Errorf("stix server write index: %v", err)
+			}
 			return
 		}
 		body, ok := s.bodies[r.URL.Path]
@@ -95,7 +103,9 @@ func newStixTestServer(t *testing.T) *stixTestServer {
 			return
 		}
 		s.feedHits++
-		_, _ = io.WriteString(w, body)
+		if _, err := io.WriteString(w, body); err != nil {
+			t.Errorf("stix server write %s: %v", r.URL.Path, err)
+		}
 	})
 	s.Server = httptest.NewServer(mux)
 	t.Cleanup(s.Close)

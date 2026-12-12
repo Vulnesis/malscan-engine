@@ -4,6 +4,7 @@ import (
 	"math/rand/v2"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 func findingByID(fs []Finding, id string) *Finding {
@@ -82,7 +83,7 @@ func randHost(rng *rand.Rand) string {
 }
 
 func TestURLHostnameProperties(t *testing.T) {
-	rng := rand.New(rand.NewPCG(1, 2))
+	rng := rand.New(rand.NewPCG(1, 2)) // nosec GOSEC-G404 -- fixed-seed PRNG so property-test inputs are reproducible; nothing secret
 	for i := 0; i < 2000; i++ {
 		host := randHost(rng)
 		canon := urlHostname(host)
@@ -154,7 +155,9 @@ func FuzzLetterScript(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		for _, r := range s {
-			_ = letterScript(r)
+			if sc := letterScript(r); sc != "" && r < 128 && !unicode.IsLetter(r) {
+				t.Errorf("letterScript(%q) = %q for an ASCII non-letter", r, sc)
+			}
 		}
 	})
 }

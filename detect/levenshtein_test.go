@@ -63,7 +63,7 @@ func runeLevenshtein(a, b string) int {
 }
 
 func TestLevenshteinProperties(t *testing.T) {
-	rng := rand.New(rand.NewPCG(1, 2))
+	rng := rand.New(rand.NewPCG(1, 2)) // nosec GOSEC-G404 -- fixed-seed PRNG so property-test inputs are reproducible; nothing secret
 
 	t.Run("symmetry", func(t *testing.T) {
 		for range 200 {

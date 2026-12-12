@@ -55,7 +55,7 @@ func TestNormHostProperties(t *testing.T) {
 		}
 	}
 
-	r := rand.New(rand.NewPCG(0xae7aa9, 0xae7aa9))
+	r := rand.New(rand.NewPCG(0xae7aa9, 0xae7aa9)) // nosec GOSEC-G404 -- fixed-seed PRNG so property-test inputs are reproducible; nothing secret
 	for i := 0; i < 5000; i++ {
 		h := randomHostString(r)
 		got := normHost(h)

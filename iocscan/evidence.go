@@ -21,7 +21,10 @@ type HostInfo struct {
 // hostInfo collects the current host's details. A failed os.Hostname is
 // non-fatal — the field is left blank.
 func hostInfo(now time.Time) HostInfo {
-	name, _ := os.Hostname()
+	name, err := os.Hostname()
+	if err != nil {
+		name = ""
+	}
 	return HostInfo{
 		Hostname: name,
 		OS:       runtime.GOOS,

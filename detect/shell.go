@@ -26,12 +26,12 @@ var pkgbuildStandardVars = map[string]bool{
 	"MAKEFLAGS": true, "srcdir": true, "pkgdir": true, "startdir": true,
 }
 
-var dangerousCommands = []string{
+var dangerousCommands = []string{ // nosec VNX-184 -- detection vocabulary of a malware heuristic, not input validation
 	"curl", "wget", "nc", "ncat", "bash", "sh", "python", "python3", "python2",
 	"perl", "ruby", "php", "lua", "socat", "telnet",
 }
 
-var dangerousPipes = [][2]string{
+var dangerousPipes = [][2]string{ // nosec VNX-184 -- detection vocabulary of a malware heuristic, not input validation
 	{"curl", "bash"}, {"curl", "sh"}, {"curl", "python"}, {"curl", "python3"},
 	{"wget", "bash"}, {"wget", "sh"}, {"wget", "python"}, {"wget", "python3"},
 }
@@ -294,7 +294,7 @@ func analyzeDataBlobs(content string) []Finding {
 		if skip {
 			continue
 		}
-		if !hasHex && longHexRE.MatchString(line) {
+		if !hasHex && longHexRE.MatchString(line) { // nosec VNX-777 -- substring search for an embedded blob, not an allow-list check
 			out = append(out, Finding{
 				ID: "SA-DATA-BLOB-HEX", Points: 50, Class: ClassContext,
 				Description: "embedded long hex string (possible encoded payload)",
@@ -302,7 +302,7 @@ func analyzeDataBlobs(content string) []Finding {
 			})
 			hasHex = true
 		}
-		if !hasB64 && longBase64RE.MatchString(line) && !longHexRE.MatchString(line) {
+		if !hasB64 && longBase64RE.MatchString(line) && !longHexRE.MatchString(line) { // nosec VNX-777 -- substring search for an embedded blob, not an allow-list check
 			out = append(out, Finding{
 				ID: "SA-DATA-BLOB-BASE64", Points: 50, Class: ClassContext,
 				Description: "embedded long base64 string (possible encoded payload)",

@@ -2,6 +2,7 @@ package badnet
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,7 +112,7 @@ func TestFetchWithFeedsFile(t *testing.T) {
 	if _, err := set.WriteFiles(outDir); err != nil {
 		t.Fatalf("WriteFiles: %v", err)
 	}
-	header, err := os.ReadFile(filepath.Join(outDir, "bad-ipv4.txt"))
+	header, err := fs.ReadFile(os.DirFS(outDir), "bad-ipv4.txt")
 	if err != nil {
 		t.Fatalf("read generated ipv4 file: %v", err)
 	}

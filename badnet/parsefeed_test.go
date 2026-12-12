@@ -173,8 +173,8 @@ func rtClassify(f format, v rtValue) bool {
 	}
 	switch v.kind {
 	case "ip":
-		canon, _ := classifyIP(v.val)
-		return canon != ""
+		canon, isV6 := classifyIP(v.val)
+		return canon != "" && isV6 == strings.Contains(canon, ":")
 	case "domain":
 		return classifyDomain(v.val) != ""
 	case "email":
@@ -381,7 +381,7 @@ func TestParseFeedDedup(t *testing.T) {
 // what the corresponding classify* accepts for the format, minus allow-listed
 // values.
 func TestParseFeedBucketsMatchValidators(t *testing.T) {
-	rng := rand.New(rand.NewPCG(42, 7))
+	rng := rand.New(rand.NewPCG(42, 7)) // nosec GOSEC-G404 -- fixed-seed PRNG so property-test inputs are reproducible; nothing secret
 	for i := 0; i < 200; i++ {
 		ips, doms, mails := rtGenerate(rng)
 		for _, f := range allFormats {
@@ -435,7 +435,7 @@ func TestParseFeedBucketsMatchValidators(t *testing.T) {
 // TestParseFeedFixpoint re-parses what a generated body yields: the parse must
 // be a fixpoint (parse(ParseFeed(...)) == ParseFeed(...)) per bucket.
 func TestParseFeedFixpoint(t *testing.T) {
-	rng := rand.New(rand.NewPCG(1, 2))
+	rng := rand.New(rand.NewPCG(1, 2)) // nosec GOSEC-G404 -- fixed-seed PRNG so property-test inputs are reproducible; nothing secret
 	for i := 0; i < 50; i++ {
 		ips, doms, mails := rtGenerate(rng)
 		for _, f := range allFormats {
@@ -541,7 +541,10 @@ func countStr(xs []string, want string) int {
 
 func checkSurvivors(t *testing.T, format string, p Parsed) {
 	t.Helper()
-	f, _ := parseFormat(format)
+	f, ok := parseFormat(format)
+	if !ok {
+		t.Fatalf("unknown format %q", format)
+	}
 	for _, v := range append(slices.Clone(rtIPs), append(slices.Clone(rtDomains), rtEmails...)...) {
 		if !rtSupported(f, v.kind) {
 			continue

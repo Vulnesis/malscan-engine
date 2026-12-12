@@ -90,8 +90,10 @@ func parseFeedConfig(b []byte) ([]feed, error) {
 	return out, nil
 }
 
+// loadFeedsFile reads the feeds file the caller named; opening that exact path
+// is the purpose of FetchWithFeedsFile.
 func loadFeedsFile(path string) ([]feed, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // nosec GOSEC-G304 -- caller-supplied config path by design
 	if err != nil {
 		return nil, err
 	}

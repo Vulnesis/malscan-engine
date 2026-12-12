@@ -88,7 +88,7 @@ func LoadFile(path string) (*Set, error) {
 	if strings.TrimSpace(path) == "" {
 		return FromWire(Wire{}), nil
 	}
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // nosec GOSEC-G304 -- the overlay path is the caller's configuration; reading it is the API
 	if os.IsNotExist(err) {
 		return FromWire(Wire{}), nil
 	}
