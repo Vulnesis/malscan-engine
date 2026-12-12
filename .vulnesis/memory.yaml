@@ -1,0 +1,68 @@
+version: '1'
+suppressions:
+- uuid: e808d4d7-95f3-41be-ab4e-46a573441963
+  category: license
+  type: risk_accepted
+  reason: First-party Vulnesis/cli GitHub Actions run only on our CI runners; they are not linked into, shipped with or served by malscan-engine, so the AGPL obligation is not triggered
+  finding_id: AGPL-3.0-only
+  file_path: .github/workflows/vulnesis.yml
+  created_at: 1797115212
+  is_active: true
+  origin: cli
+- uuid: 296a5c46-6130-4382-a580-4be2f16cd64d
+  category: license
+  type: risk_accepted
+  reason: golangci-lint is a CI-only lint tool installed on the runner by go install; it is not linked into or shipped with malscan-engine, so GPL-3.0 obligations are not triggered
+  finding_id: GPL-3.0
+  file_path: .github/workflows/vulnesis-scanners.yml
+  created_at: 1797115227
+  is_active: true
+  origin: cli
+- uuid: 5ed5174f-50c1-42b9-825c-3f1e4434337e
+  rule_id: LICENSE:unknown-license:cargo:clippy-sarif@
+  category: license
+  type: risk_accepted
+  reason: 'Resolved by hand: clippy-sarif is MIT (crates.io metadata); unversioned CI-only tool installed by cargo install in vulnesis-scanners.yml'
+  created_at: 1797115254
+  is_active: true
+  origin: cli
+- uuid: ae0fbfef-d74b-49de-b566-bb864882c8f9
+  rule_id: LICENSE:unknown-license:cargo:sarif-fmt@
+  category: license
+  type: risk_accepted
+  reason: 'Resolved by hand: sarif-fmt is MIT (crates.io metadata); unversioned CI-only tool installed by cargo install in vulnesis-scanners.yml'
+  created_at: 1797115255
+  is_active: true
+  origin: cli
+- uuid: 494ac2d4-49c9-4f94-bfc1-2108eca0634a
+  rule_id: LICENSE:unknown-license:cargo:cargo-cyclonedx@
+  category: license
+  type: risk_accepted
+  reason: 'Resolved by hand: cargo-cyclonedx is Apache-2.0 (crates.io metadata); unversioned CI-only tool installed by cargo install in vulnesis-scanners.yml'
+  created_at: 1797115256
+  is_active: true
+  origin: cli
+- uuid: 4ae7b25c-aa3a-4d93-b34f-11265d84b3cf
+  rule_id: LICENSE:unknown-license:golang:golang.org/x/vuln/cmd/govulncheck@latest
+  category: license
+  type: risk_accepted
+  reason: 'Resolved by hand: golang.org/x/vuln is BSD-3-Clause; CI-only tool installed by go install in vulnesis-scanners.yml'
+  created_at: 1797115256
+  is_active: true
+  origin: cli
+- uuid: b67a84b4-9cba-4dda-8fdf-d479b1ea9731
+  rule_id: LICENSE:unknown-license:cargo:eframe@0.34
+  category: license
+  type: risk_accepted
+  reason: 'Resolved by hand: eframe is MIT OR Apache-2.0 (crates.io metadata); the detector reads the Cargo.toml requirement 0.34 instead of the locked version'
+  created_at: 1797115257
+  is_active: true
+  origin: cli
+- uuid: 31527046-e3d6-4159-a63b-2f3732741ab3
+  rule_id: LICENSE:unknown-license:cargo:malscan-frontend@0.1.0
+  category: license
+  type: risk_accepted
+  reason: 'Resolved by hand: this repo''s own crate, declared license = "MIT" in frontend/Cargo.toml; the detector does not read the root package''s license field'
+  created_at: 1797115258
+  is_active: true
+  origin: cli

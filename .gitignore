@@ -9,3 +9,5 @@
 .vulnetix/
 .vulnesis/*
 !.vulnesis/workflow.yaml
+!.vulnesis/license-policy.yaml
+!.vulnesis/memory.yaml

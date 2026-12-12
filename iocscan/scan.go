@@ -231,7 +231,7 @@ func (sc *scanner) extAllowed(path string) bool {
 // because BinaryAnalysis is off counts as not-scanned). Evidence records the
 // absolute path plus the repo-relative path.
 func (sc *scanner) scanFile(path string) ([]Evidence, bool, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // nosec GOSEC-G304 -- path comes from walking the scan root the caller chose; non-regular files and symlinks are skipped by the walk
 	if err != nil {
 		return nil, false, err
 	}

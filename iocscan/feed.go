@@ -4,9 +4,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -28,6 +31,10 @@ const DefaultTTL = time.Hour
 const cachePrefix = "malscan-stix-"
 
 const defaultUserAgent = "malscan-engine"
+
+// maxFeedBytes caps one fetched index or feed body. The largest feed today is a
+// few MB; the cap only stops a broken or hostile server from streaming forever.
+const maxFeedBytes = 256 << 20
 
 // DefaultTweetFeedURL is the TweetFeed (0xDanielLopez) rolling 30-day STIX 2.1
 // bundle — a base IOC feed (domain/url/ipv4 indicators + file hashes) merged
@@ -325,7 +332,7 @@ func (l *FeedLoader) acquire(slug, url, expectedSHA string, ttl time.Duration, c
 	// Fresh cache hit — use it silently. Skipped when forceFresh demands a refetch.
 	if found && !forceFresh {
 		if age := l.nowFn().Sub(ts); age < ttl {
-			if data, err := os.ReadFile(newestPath); err == nil {
+			if data, err := l.readCache(newestPath); err == nil {
 				return data, nil, nil
 			}
 			// fall through to refetch on read error
@@ -348,7 +355,7 @@ func (l *FeedLoader) acquire(slug, url, expectedSHA string, ttl time.Duration, c
 
 	// Fresh acquisition failed — fall back to the newest stale cache if any.
 	if found {
-		if data, rerr := os.ReadFile(newestPath); rerr == nil {
+		if data, rerr := l.readCache(newestPath); rerr == nil {
 			age := l.nowFn().Sub(ts)
 			code := "stale-cache"
 			if isChecksumError(ferr) {
@@ -370,7 +377,10 @@ func (l *FeedLoader) acquire(slug, url, expectedSHA string, ttl time.Duration, c
 // fetch performs a single GET and returns the body, or an error for any non-200
 // status or transport failure.
 func (l *FeedLoader) fetch(url string, client *http.Client) ([]byte, error) {
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err := checkFeedURL(url); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequest(http.MethodGet, url, nil) // nosec GOSEC-G107 -- the index or caller supplies feed URLs; checkFeedURL limits them to absolute http(s)
 	if err != nil {
 		return nil, err
 	}
@@ -384,10 +394,21 @@ func (l *FeedLoader) fetch(url string, client *http.Client) ([]byte, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		// Drain a little of the body so the connection can be reused.
+		if _, derr := io.Copy(io.Discard, io.LimitReader(resp.Body, 4096)); derr != nil {
+			return nil, fmt.Errorf("GET %s: status %d (reading body: %w)", url, resp.StatusCode, derr)
+		}
 		return nil, fmt.Errorf("GET %s: status %d", url, resp.StatusCode)
 	}
-	return io.ReadAll(resp.Body)
+	// Cap the body: a feed or index that never ends must not exhaust memory.
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxFeedBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxFeedBytes {
+		return nil, fmt.Errorf("GET %s: body exceeds %d bytes", url, maxFeedBytes)
+	}
+	return data, nil
 }
 
 // cachedNewest returns the newest cache file for slug along with its encoded
@@ -444,17 +465,13 @@ func (l *FeedLoader) writeCache(slug string, data []byte) (string, error) {
 	}
 	tmpName := tmp.Name()
 	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
-		return "", err
+		return "", discardTemp(tmpName, errors.Join(err, tmp.Close()))
 	}
 	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
-		return "", err
+		return "", discardTemp(tmpName, err)
 	}
 	if err := os.Rename(tmpName, final); err != nil {
-		os.Remove(tmpName)
-		return "", err
+		return "", discardTemp(tmpName, err)
 	}
 	return final, nil
 }
@@ -474,7 +491,11 @@ func (l *FeedLoader) prune(slug, keep string) {
 		if _, ok := parseCacheTimestamp(m, slug); !ok {
 			continue
 		}
-		os.Remove(m)
+		if err := os.Remove(m); err != nil {
+			// Best effort: a file that cannot be removed now is retried on the
+			// next prune, and cachedNewest still picks the newest copy.
+			continue
+		}
 	}
 }
 
@@ -497,4 +518,38 @@ func (e *checksumError) Error() string {
 func isChecksumError(err error) bool {
 	_, ok := err.(*checksumError)
 	return ok
+}
+
+// discardTemp removes a temp cache file after a failed write and returns cause,
+// joined with the removal error when the file could not be removed.
+func discardTemp(name string, cause error) error {
+	if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return errors.Join(cause, err)
+	}
+	return cause
+}
+
+// readCache reads a cache file found by cachedNewest. It opens the file through
+// an os.Root on the cache directory, so a symlink planted under the cache name
+// (the default directory is the shared temp dir) cannot redirect the read.
+func (l *FeedLoader) readCache(path string) ([]byte, error) {
+	root, err := os.OpenRoot(l.cacheDir())
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return root.ReadFile(filepath.Base(path))
+}
+
+// checkFeedURL accepts only absolute http and https URLs, so an index entry
+// cannot point the loader at another scheme.
+func checkFeedURL(raw string) error {
+	u, err := neturl.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("feed url %q: %w", raw, err)
+	}
+	if (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return fmt.Errorf("feed url %q: want an absolute http or https URL", raw)
+	}
+	return nil
 }

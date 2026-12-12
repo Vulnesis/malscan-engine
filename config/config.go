@@ -79,7 +79,7 @@ func Path(dir, slug string) string {
 // "everything enabled" (see EcosystemConfig.Enabled). The read is cheap, so a
 // per-scan call picks up frontend edits live.
 func LoadEcosystem(dir, slug string) (*EcosystemConfig, error) {
-	b, err := os.ReadFile(Path(dir, slug))
+	b, err := readInDir(dir, slug+".json")
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
@@ -207,4 +207,16 @@ func Resolve(dir, slug string) (*EcosystemConfig, error) {
 // usual entry point for a processor.
 func ResolveDefault(slug string) (*EcosystemConfig, error) {
 	return Resolve(Dir(), slug)
+}
+
+// readInDir reads name from dir through an os.Root, so a slug carrying ".."
+// or an absolute path, or a symlink planted in dir, cannot read a file outside
+// dir. A missing dir reports fs.ErrNotExist like a missing file.
+func readInDir(dir, name string) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return root.ReadFile(name)
 }

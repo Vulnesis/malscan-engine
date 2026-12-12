@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/vulnesis/malscan-engine/badnet"
@@ -72,8 +71,13 @@ func main() {
 // fresh reports whether every data file exists and is newer than maxAge.
 func fresh(dir string, maxAge time.Duration) bool {
 	cutoff := time.Now().Add(-maxAge)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
 	for _, name := range dataFiles {
-		info, err := os.Stat(filepath.Join(dir, name))
+		info, err := root.Stat(name)
 		if err != nil || info.ModTime().Before(cutoff) {
 			return false
 		}

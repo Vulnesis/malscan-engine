@@ -53,7 +53,7 @@ func TestRegistrableDomainProperties(t *testing.T) {
 	}
 
 	// IP passthrough: a valid IP literal, v4 or v6, is returned as it is.
-	r := rand.New(rand.NewPCG(1, 2))
+	r := rand.New(rand.NewPCG(1, 2)) // nosec GOSEC-G404 -- fixed-seed PRNG so property-test inputs are reproducible; nothing secret
 	for i := 0; i < 200; i++ {
 		ip := net.IPv4(byte(r.IntN(256)), byte(r.IntN(256)), byte(r.IntN(256)), byte(r.IntN(256))).String()
 		if got := registrableDomain(ip); got != ip {

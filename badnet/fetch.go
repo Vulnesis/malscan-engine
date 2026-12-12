@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -128,8 +127,18 @@ func fetchURL(ctx context.Context, c *http.Client, url string) (string, error) {
 // WriteFiles) is read back at scan time.
 func LoadDir(dir string) (*Set, error) {
 	s := NewEmpty()
+	// Read through an os.Root so a symlink planted in the overlay directory
+	// cannot pull a file from outside it into the blocklist.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return s, nil
+		}
+		return nil, err
+	}
+	defer root.Close()
 	for _, name := range []string{dataFileNames.ipv4, dataFileNames.ipv6, dataFileNames.domains, dataFileNames.emails} {
-		b, err := os.ReadFile(filepath.Join(dir, name))
+		b, err := root.ReadFile(name)
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
@@ -157,11 +166,15 @@ func (s *Set) WriteFiles(dir string) (changed int, err error) {
 		{dataFileNames.domains, "known-bad hostnames/domains", s.Domains()},
 		{dataFileNames.emails, "known-bad threat-actor email addresses", s.Emails()},
 	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return 0, err
+	}
+	defer root.Close()
 	srcs := s.sourceNames()
 	for _, f := range files {
 		content := renderFile(f.label, srcs, f.vals)
-		p := filepath.Join(dir, f.name)
-		wrote, werr := writeIfChanged(p, content)
+		wrote, werr := writeIfChanged(root, f.name, content)
 		if werr != nil {
 			return changed, werr
 		}
@@ -251,12 +264,12 @@ func renderFile(label string, sources, vals []string) string {
 	return b.String()
 }
 
-func writeIfChanged(path, content string) (bool, error) {
-	if old, err := os.ReadFile(path); err == nil && string(old) == content {
+// writeIfChanged writes name under root unless it already holds content. The
+// os.Root keeps the write inside the definitions directory even if a data file
+// there has been replaced by a symlink.
+func writeIfChanged(root *os.Root, name, content string) (bool, error) {
+	if old, err := root.ReadFile(name); err == nil && string(old) == content {
 		return false, nil
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return false, err
-	}
-	return true, os.WriteFile(path, []byte(content), 0o644)
+	return true, root.WriteFile(name, []byte(content), 0o644)
 }
