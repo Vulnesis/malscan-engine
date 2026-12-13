@@ -6,7 +6,6 @@
 /genblocklist
 
 # Vulnesis CLI local state / scan output
-.vulnetix/
 .vulnesis/*
 !.vulnesis/workflow.yaml
 !.vulnesis/license-policy.yaml
