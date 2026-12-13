@@ -43,7 +43,7 @@ func analyzeGoInitBackdoor(content string) []Finding {
 		for _, body := range goInitBodies(src) {
 			if goHandleRe.MatchString(body) {
 				f := qualifiedEvidence("GO-INIT-HTTP-EXEC", "behavioral",
-					"Go init() registers HTTP handlers at import time in a file where request values reach exec.Command (import-time command backdoor)")
+					"Go init() registers HTTP handlers at import time in a file where request values reach exec.Command, an import-time command backdoor")
 				f.MatchedLine = firstMatchingLine(body, goHandleRe)
 				return []Finding{f}
 			}
