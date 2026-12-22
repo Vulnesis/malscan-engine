@@ -273,6 +273,11 @@ and gated via `config.EcosystemConfig.Enabled`.
 - **Stateless, no logger.** The engine owns no logger; operational notices are
   returned in results as `Warning`s. Detection (`detect`) is a pure content
   analyzer over pre-loaded strings.
+- **Rules are passed over by their text.** `requiredLiterals` (`detect/literals.go`) works out from
+  each pattern the fixed text every match contains. A rule whose text is absent never runs, and one
+  whose text is present is tried on the lines that hold it. This must never change a finding:
+  `TestFastPathAgreesWithRules` compares both paths for every rule. A new rule with no fixed text
+  runs on every package, so `TestRulesHaveLiterals` limits how many there are.
 - **Cross-language contract** (see §5) must stay in sync.
 
 ---

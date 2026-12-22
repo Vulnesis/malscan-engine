@@ -82,6 +82,11 @@ type compiledPattern struct {
 	// multiline: the pattern is written to span lines ([\s\S]). Any other pattern whose only match
 	// crosses a line break matched by accident (an unbounded \s across prose), see reportableLine.
 	multiline bool
+	// literals: every match contains one of these (requiredLiterals). Empty means not known.
+	literals []string
+	// anchored: the pattern refers to the start or end of the text (^ or $ without (?m)), so it can
+	// match a line on its own and not the text the line is in.
+	anchored bool
 }
 
 // appliesTo reports whether the rule should run for this ecosystem. A rule with
@@ -147,6 +152,8 @@ func loadPatterns() {
 					ecosystems: ecos,
 					fileExts:   r.FileExts,
 					multiline:  strings.Contains(r.Pattern, `[\s\S]`),
+					literals:   requiredLiterals(r.Pattern),
+					anchored:   anchoredToText(r.Pattern),
 				})
 			}
 		}
@@ -222,19 +229,26 @@ func matchSection(content, section, category, idPrefix string, inHookSurface boo
 func matchSectionView(content, execView string, files *fileIndex, section, category, idPrefix string, inHookSurface bool, eco, pkg string, findings []Finding) []Finding {
 	loadPatterns()
 	pkgbuildLike := inHookSurface || looksLikePkgbuild(content)
+	folded := foldLiteral(content)
+	foldedViews := map[string]string{} // by file_exts
 	for _, p := range patternsBySection[section] {
 		// An ecosystem-scoped rule is meaningless elsewhere. Checked before the
 		// regex so a scoped rule costs nothing on the ecosystems it does not
 		// apply to.
-		if !p.appliesTo(eco) {
+		if !p.appliesTo(eco) || !p.mayMatch(folded) {
 			continue
 		}
-		content, execView, scope := content, execView, content
+		content, execView, scope, folded := content, execView, content, folded
 		if files != nil {
 			content, execView = files.view(content, "content", p.fileExts, false), files.view(execView, "exec", p.fileExts, false)
 			scope = files.view(content, "content", p.fileExts, true)
+			key := strings.Join(p.fileExts, ",")
+			if _, ok := foldedViews[key]; !ok {
+				foldedViews[key] = foldLiteral(content)
+			}
+			folded = foldedViews[key]
 		}
-		if p.re.MatchString(content) {
+		if p.matches(content, folded) {
 			// PKGBUILD-source-hygiene rules carry no signal on a declarative
 			// (non-PKGBUILD, non-hook) manifest — skip them entirely there.
 			if p.pkgbuildOnly && !pkgbuildLike {
