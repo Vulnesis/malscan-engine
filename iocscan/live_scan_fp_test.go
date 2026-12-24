@@ -41,6 +41,7 @@ func TestNamesReadAsHostsByTheLiveScan(t *testing.T) {
 		{`fetch("Sumi.app/x")`, true},
 		{`const c2 = "Sumi.app";`, true},
 		{`artifact "x", target: "Sumi.app"`, false},
+		{`proxy({ target: "Sumi.app" })`, true},
 		{`Library for VB.NET, see https://github.com/x/y`, false},
 		{`fetch("https://vb.net/x")`, true},
 		{`"keywords":["VB.NET/C#"]`, false},
