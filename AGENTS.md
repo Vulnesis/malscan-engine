@@ -66,6 +66,9 @@ and gated via `config.EcosystemConfig.Enabled`.
    - A weakness rule is `weakness = true` in `patterns.toml` with a **required**
      `cwe` and `cvss`; `loadPatterns` panics on a weakness that is also
      `override_gate` or is unscored, so neither can reach production.
+   - **No weakness without a sample.** A rule becomes a weakness after a sample of its hits (40 or more)
+     was read and the line itself proves the weakness. Until then it is context, or the caller holds it:
+     a capability that ordinary code uses too is not a weakness.
    - **Split the capability from the intent, don't pick one.** Keep the broad rule as
      a weakness and add a narrow evidence rule for the hostile shape, each justified
      by a measurement. `P-PY-COMPILE-EXEC` (weakness) / `P-PY-COMPILE-EXEC-DECODED`

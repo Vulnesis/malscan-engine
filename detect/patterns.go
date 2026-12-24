@@ -399,7 +399,7 @@ func suppressLine(id, line, eco, pkg string) bool {
 	case "PHP-SHELL-EXEC-VAR":
 		return phpFunctionDeclRe.MatchString(line)
 	case "PHP-ASSERT-VAR":
-		return phpAssertBooleanRe.MatchString(line)
+		return phpAssertBooleanRe.MatchString(line) || phpAssertDeclRe.MatchString(line)
 	case "PHP-COMPOSER-PHP-EVAL":
 		return composerRunsFixedOnly(line)
 	case "G-DOWNLOAD-TFTP":
@@ -450,7 +450,10 @@ func suppressKnownConstantWallet(line string) bool {
 // A bare `assert($code)` with no operator still fires: that is the shape that could
 // carry a code string.
 var phpAssertBooleanRe = regexp.MustCompile(
-	`assert\s*\(\s*\$[^)]*?(instanceof|===|!==|==|!=|>=|<=|&&|\|\||->|::|\bis_[a-z_]+\s*\(|\bcount\s*\(|\bin_array\s*\()`)
+	`assert\s*\(\s*\$[^)]*?(instanceof|===|!==|==|!=|[<>]|&&|\|\||::|\bis_[a-z_]+\s*\(|\bcount\s*\(|\bin_array\s*\()`)
+
+// phpAssertDeclRe matches the declaration of a function or method called assert.
+var phpAssertDeclRe = regexp.MustCompile(`\bfunction\s+&?\s*assert\s*\(`)
 
 // IsCommentLine reports whether a line is a comment — text the interpreter never
 // executes.
