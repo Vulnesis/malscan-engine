@@ -91,6 +91,11 @@ func TestCargoConfigWrittenInOtherForms(t *testing.T) {
 		`#[macro_use] mod b; fn main() { warn!(".cargo/config.toml"); fs::write(o, "x").unwrap(); }`,
 		`fn main() { let a = cr"\"; fs::write(` + c + `, "x").unwrap(); let b = cr"\"; }`,
 		strings.Repeat("// a\n", 1<<18) + `fn main() { fs::write(` + c + `, "x").unwrap(); }`,
+		`mod h; use h::W; fn main() { ` + c + `.exists(); fs::write(out, "x").unwrap(); }`,
+		`mod h; use {std::fs, crate::h::W}; fn main() { let p = ` + c + `; p.is_file(); fs::write(out, "x").unwrap(); }`,
+		`use b::W; fn main() { ` + c + `.exists(); fs::write(out, "x").unwrap(); }`,
+		`use b::prelude::*; fn main() { ` + c + `.exists(); fs::write(out, "x").unwrap(); }`,
+		`mod log; use log::W; fn main() { ` + c + `.exists(); fs::write(out, "x").unwrap(); }`,
 		`fn main() { let mut o = OpenOptions::new(); ` + strings.Repeat("o.append(true); ", 60) + `o.open(` + c + `).unwrap(); }`,
 	} {
 		if !cargoFires(s) {
@@ -130,6 +135,11 @@ func TestCargoConfigThroughPatterns(t *testing.T) {
 		`fn main() { if !Path::new(".cargo/config.toml").exists() { println!("a"); } fs::write(out, "x").unwrap(); }`,
 		`fn main() { if p.ends_with(".cargo/config.toml") { println!("a"); } }`,
 		`fn main() { let m = "not the flags of .cargo/config.toml"; assert_eq!(f(a, b), 2, "{m}"); fs::write(out, "x").unwrap(); }`,
+		`use anyhow::Context; use std::path::*; fn main() { if ` + c + `.exists() { println!("a"); } fs::write(out, "x").unwrap(); }`,
+		`mod h; use h::{a, b}; fn main() { if ` + c + `.exists() { a(b); } fs::write(out, "x").unwrap(); }`,
+		`mod h; use h::W; fn main() { if ` + c + `.exists() { println!("a"); } }`,
+		`mod h; use h::W; fn main() { println!("see .cargo/config.toml"); let s = fs::read_to_string(` + c + `); fs::write(out, "x").unwrap(); }`,
+		`mod d { use super::*; } fn main() { if ` + c + `.exists() { println!("a"); } fs::write(out, "x").unwrap(); }`,
 		`fn run() -> Result<(), String> { return Err(format!("set it in .cargo/config.toml, not in {}", out)); } fn main() { if let Err(e) = run() { panic!("{e}"); } fs::write(out, "x").unwrap(); }`,
 		`use anyhow::{bail, Result}; fn main() -> Result<()> { if a { bail!("see .cargo/config.toml"); } fs::write(out, "x")?; Ok(()) }`,
 		`mod format; use format::A; fn main() -> io::Result<()> { let p = find().ok_or_else(|| { io::Error::new(NotFound, format!("set {} in .cargo/config.toml", a)) })?; fs::write(p, "x") }`,

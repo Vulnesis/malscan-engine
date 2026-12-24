@@ -3,6 +3,7 @@ package detect
 import (
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -119,6 +120,7 @@ type rustReader struct {
 	cut    bool // the text ends inside a string or a comment
 	writes bool // the script has a call that writes a file
 	opens  bool // other files, or another current folder, take part in the script
+	traits bool // types or traits of other files or crates are imported
 }
 
 // cargoWork is how many tokens are read to follow the names of one script, counting repeats. When that is
@@ -165,6 +167,7 @@ func (r *rustReader) written(src string) bool {
 		return true // not Rust, or cut off
 	}
 	r.bound = make([]bool, len(r.toks))
+	r.traits = r.importsTypes()
 	r.writes = cargoWriteCallRE.MatchString(src)
 	r.declarations()
 	if r.opens && r.writes && seen&cargoConfig != 0 {
@@ -440,6 +443,42 @@ func (r *rustReader) declarations() {
 			at = at[:len(at)-1]
 		}
 	}
+}
+
+// importsTypes reports whether a use line takes a name with a capital letter, or all names, from another file
+// or from a crate that is not known.
+func (r *rustReader) importsTypes() bool {
+	known := wordSet(`std core alloc fs_err`)
+	for name := range rustPrintCrates {
+		known[name] = true
+	}
+	for i := range r.toks {
+		if r.is(i, "mod") || r.is(i, "as") {
+			delete(known, r.text(i+1)) // another thing of that name
+		}
+	}
+	for i := 0; i < len(r.toks) && r.left > 0; i++ {
+		if !r.is(i, "use") || r.is(i+1, "<") {
+			continue
+		}
+		root, group := "", r.toks[i].parent
+		for i++; i < len(r.toks) && !r.is(i, ";"); i++ {
+			r.left--
+			t := r.toks[i]
+			switch {
+			case root == "" && t.kind == 'o':
+				group = i
+			case t.kind == 'p' && t.text == "," && t.parent == group:
+				root = ""
+			case root == "" && t.kind == 'i' && t.text != "self" && t.text != "super" && t.text != "crate":
+				root = t.text
+			case root == "" || known[root]:
+			case t.kind == 'p' && t.text == "*", t.kind == 'i' && unicode.IsUpper([]rune(t.text)[0]):
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // printMacros reports whether the macro_use at i is for a crate that only prints.
@@ -832,7 +871,7 @@ func (r *rustReader) after(s, e int, b byte) (int, int, byte, bool) {
 				continue
 			}
 			end := r.toks[open].match
-			if len(r.fns[name]) > 0 {
+			if len(r.fns[name]) > 0 || r.traits && r.writes && b&cargoConfig != 0 {
 				return -1, e, b, false
 			}
 			if rustCallMethods[name] && !r.callsWith(open, b) {
