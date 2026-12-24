@@ -228,7 +228,7 @@ func TestAnalyzeHeredocEntropy(t *testing.T) {
 
 func TestAnalyzeShellPrefixSuffix(t *testing.T) {
 	content := "a=$(printf '\\x41') $(printf '\\x42') $(printf '\\x43')"
-	f := analyzeShell(content, "IS-", "(in install script)")
+	f := analyzeShell(content, "aur", "", "IS-", "(in install script)")
 	if len(f) != 1 {
 		t.Fatalf("expected one finding, got %v", ids(f))
 	}

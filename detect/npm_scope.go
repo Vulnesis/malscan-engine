@@ -3,8 +3,12 @@ package detect
 import (
 	"encoding/json"
 	"path"
+	"regexp"
 	"strings"
 )
+
+// npmHookKeyRE is an install hook written as a key in a manifest, not the word in program text.
+var npmHookKeyRE = regexp.MustCompile(`["'](?:preinstall|install|postinstall|preprepare|prepare|postprepare|prepublishOnly)["']\s*:`)
 
 // npmRootManifests returns every file of content that npm can read as the package.json of the package. The
 // first folder of an archive has any name, so a package.json one folder down counts too.
@@ -67,4 +71,46 @@ func npmHooksFromManifest(content, eco string) (hooks string, ok bool) {
 		}
 	}
 	return b.String(), true
+}
+
+const npmDownloaded = `(?:await\s+)?(?:\(\s*await\s+[\w$.]+\([\w$.]*\)\s*\)|[\w$.]+)\.arrayBuffer\(\s*\)`
+
+var (
+	npmAtobRE   = regexp.MustCompile(`\batob\s*\(`)
+	npmBufferRE = regexp.MustCompile(`\bBuffer\.from\s*\(`)
+	// npmSavesRE is the argument of Buffer.from when it is a download, with nothing done to the bytes.
+	npmSavesRE = regexp.MustCompile(`^\s*(?:new\s+Uint8Array\(\s*)?(?:` + npmDownloaded + `|([A-Za-z_$][\w$]*))\s*\)?\s*\)\s*(?:$|[^\s.\[?])`)
+	// npmAssignRE finds what each name is set to; group 2 is there when that is a download.
+	npmAssignRE = regexp.MustCompile(`([A-Za-z_$][\w$]*)\s*=\s*(` + npmDownloaded + `\s*(?:$|[^\s.\[?]))?`)
+)
+
+// npmDecodes reports whether JavaScript decodes a payload with atob or Buffer.from. Saving a download
+// to a file, fs.writeFileSync(f, Buffer.from(await res.arrayBuffer())), decodes nothing, as long as the
+// install does not go on to load or run a saved file. hooks are the install hook lines.
+func npmDecodes(src, hooks string, files *fileIndex) bool {
+	if npmAtobRE.MatchString(src) {
+		return true
+	}
+	uses := npmBufferRE.FindAllStringIndex(src, -1)
+	var downloads map[string]bool // names that hold a download and never anything else
+	for _, m := range uses {
+		arg := npmSavesRE.FindStringSubmatch(src[m[1]:min(len(src), m[1]+400)])
+		if arg == nil || !npmWritesFile(src[max(0, m[0]-400):m[0]]) {
+			return true
+		}
+		if arg[1] == "" {
+			continue
+		}
+		if downloads == nil {
+			downloads = map[string]bool{}
+			for _, a := range npmAssignRE.FindAllStringSubmatch(src, -1) {
+				was, seen := downloads[a[1]]
+				downloads[a[1]] = a[2] != "" && (was || !seen)
+			}
+		}
+		if !downloads[arg[1]] {
+			return true
+		}
+	}
+	return len(uses) > 0 && npmRunsSaved(src, hooks, files)
 }

@@ -130,7 +130,7 @@ func analyzeBadActorBehaviors(ctx *PackageContext) []Finding {
 		npmHooked = strings.TrimSpace(npmScope) != ""
 	}
 	if (eco == "npm" || eco == "node" || eco == "") && npmHooked {
-		if npmDecodeRE.MatchString(npmScope) && npmNetEgressRE.MatchString(npmScope) {
+		if npmDecodes(npmScope, npmInstallLines(npmHooks), newFileIndex(ctx.PkgbuildContent, eco)) && npmNetEgressRE.MatchString(npmScope) {
 			out = append(out, qualifiedTrigger(
 				"JS-HOOK-DECODE-EGRESS-SEQ",
 				"behavioral",
@@ -179,7 +179,7 @@ func analyzeBadActorBehaviors(ctx *PackageContext) []Finding {
 	// dependency fetches. Benign build.rs never rewrites the global cargo
 	// config. Intent: persistence → ClassEvidence.
 	if eco == "cargo" || eco == "rust" || eco == "" {
-		if cargoConfigPathRE.MatchString(hookScope) && cargoWriteCallRE.MatchString(hookScope) {
+		if cargoConfigWritten(hookScope) {
 			out = append(out, qualifiedEvidence(
 				"CARGO-CONFIG-PERSISTENCE",
 				"behavioral",
@@ -236,20 +236,6 @@ func qualifiedTrigger(id, category, desc string) Finding {
 	}
 }
 
-// installHookNames are the npm lifecycle scripts that auto-run at install/
-// package time, i.e. the actual malware execution surface. Dev/test/version
-// scripts (build, test, postversion, etc.) operate on explicit user action and
-// must not trigger install-time detectors.
-var installHookNames = []string{
-	"\"preinstall\"", "'preinstall'",
-	"\"install\"", "'install'",
-	"\"postinstall\"", "'postinstall'",
-	"\"preprepare\"", "'preprepare'",
-	"\"prepare\"", "'prepare'",
-	"\"postprepare\"", "'postprepare'",
-	"\"prepublishOnly\"", "'prepublishOnly'",
-}
-
 // hasLifecycleHook reports whether the npm manifest text declares any lifecycle
 // script (including dev/test/version scripts). Kept for callers that want the
 // broad definition.
@@ -275,12 +261,7 @@ func hasLifecycleHook(manifest string) bool {
 // is the narrower gate used by behavioral detectors that only make sense when
 // code runs automatically during `npm install`.
 func hasInstallHook(manifest string) bool {
-	for _, k := range installHookNames {
-		if strings.Contains(manifest, k) {
-			return true
-		}
-	}
-	return false
+	return npmHookKeyRE.MatchString(manifest)
 }
 
 // ── behaviour regexes ────────────────────────────────────────────────────────
@@ -301,7 +282,6 @@ var (
 	// path and an import stem (either order). A benign .pth only appends a path.
 	pthExecutableWriteRE = regexp.MustCompile(`(?m)^[^\n]*\.pth[^\n]*\bimport\b|^[^\n]*\bimport\b[^\n]*\.pth`)
 
-	npmDecodeRE    = regexp.MustCompile(`(?:atob|Buffer\.from)\s*\(`)
 	npmNetEgressRE = regexp.MustCompile(`(?:https?://|fetch\s*\(|net\.(connect|createConnection|Socket)|http\.(get|request)|dgram\.|dns\.)`)
 	// require('https://...') or import('https://...') or import x from 'https://...'
 	npmRemoteImportRE = regexp.MustCompile(`(?i)(?:^|[^@\w.])(?:require|import)\s*\(\s*['"]https?://|(?:^|[^@\w.])import[ \t]+[^'"\n;]*['"]https?://`)
@@ -322,12 +302,6 @@ var (
 	// (a temp or shared-memory directory), not from the package itself. Loading pkg/_version.py is
 	// ordinary; loading /tmp/payload.py is a payload that was written there first.
 	pyImportlibStagedRE = regexp.MustCompile(`(?i)(?:spec_from_file_location|load_source|load_module)\s*\([^)\n]{0,160}["'](?:/tmp/|/var/tmp/|/dev/shm/|/run/user/)`)
-
-	// A cargo config path AND a write call. They may appear in either order
-	// (fs::write(path, …) or path = …; fs::write), so two separate regexes both
-	// must match rather than one ordered pattern.
-	cargoConfigPathRE = regexp.MustCompile(`\.cargo[/\\]config(?:\.toml)?`)
-	cargoWriteCallRE  = regexp.MustCompile(`(?:fs::write|\.write\s*\(|OpenOptions|File::create|write_to_path)`)
 
 	nugetAssemblyLoadRE = regexp.MustCompile(`(?i)\[System\.Reflection\.Assembly\]::Load|Assembly\.Load(?:From|File)?\s*\(`)
 	nugetNetEgressRE    = regexp.MustCompile(`(?i)(?:Invoke-WebRequest|Invoke-RestMethod|Net\.WebClient|System\.Net\.WebClient|HttpClient)`)

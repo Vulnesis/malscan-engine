@@ -57,14 +57,15 @@ var (
 )
 
 // analyzeShell runs all shell sub-analyzers over content. idPrefix/descSuffix
-// distinguish install-script findings ("IS-" prefix).
-func analyzeShell(content, idPrefix, descSuffix string) []Finding {
+// distinguish install-script findings ("IS-" prefix). hooks is the npm hook text when content is the files.
+func analyzeShell(content, eco, hooks, idPrefix, descSuffix string) []Finding {
 	env := buildVarEnv(content)
 	var out []Finding
 	out = append(out, analyzeVariableResolution(content, env)...)
 	out = append(out, analyzeIndirectExecution(content, env)...)
 	out = append(out, analyzeCharByCharConstruction(content)...)
 	out = append(out, analyzeDataBlobs(content)...)
+	out = append(out, analyzeHeredocs(content, eco, hooks, idPrefix != "")...)
 	out = append(out, analyzeBinaryDownload(content)...)
 
 	if idPrefix != "" || descSuffix != "" {
@@ -311,44 +312,7 @@ func analyzeDataBlobs(content string) []Finding {
 			hasB64 = true
 		}
 	}
-	out = append(out, analyzeHeredocEntropy(content)...)
 	return out
-}
-
-func analyzeHeredocEntropy(content string) []Finding {
-	lines := splitLines(content)
-	i := 0
-	for i < len(lines) {
-		if caps := heredocStartRE.FindStringSubmatch(lines[i]); caps != nil {
-			delimiter := caps[1]
-			var body strings.Builder
-			i++
-			for i < len(lines) {
-				if strings.TrimSpace(lines[i]) == delimiter {
-					break
-				}
-				body.WriteString(lines[i])
-				body.WriteByte('\n')
-				i++
-			}
-			b := body.String()
-			if len(b) > 200 {
-				entropy := shannonEntropy(b)
-				if entropy > 5.0 {
-					// A high-entropy heredoc is a ClassTrigger, not standalone
-					// evidence: it fires on legitimate embedded base64/cert/font
-					// blobs. It mints only when combined with a supply-chain
-					// trigger (see IsMaliciousCombined).
-					return []Finding{{
-						ID: EntropyTriggerID, Points: 55, Class: ClassTrigger,
-						Description: fmt.Sprintf("heredoc with high entropy (%.1f bits/byte, %d bytes)", entropy, len(b)),
-					}}
-				}
-			}
-		}
-		i++
-	}
-	return nil
 }
 
 func shannonEntropy(s string) float64 {

@@ -49,3 +49,39 @@ func InstallerHost(host string) bool {
 	}
 	return false
 }
+
+// installerPaths are installer hosts where other people can also publish, so only the vendor's own script
+// counts there: deno.land/x serves raw files of anybody's module, and registry.ollama.ai anybody's model.
+var installerPaths = map[string][]string{
+	"deno.land":   {"/install.sh", "/install.ps1", "/x/install/install.sh", "/x/install/install.ps1"},
+	"ollama.com":  {"/install.sh", "/install.ps1"},
+	"ollama.ai":   {"/install.sh", "/install.ps1"},
+	"claude.ai":   {"/install.sh", "/install.ps1", "/install.cmd"},
+	"opencode.ai": {"/install"},
+}
+
+// InstallerURL reports whether a URL, given as its host and path, is a vendor's own install script.
+func InstallerURL(host, path string) bool {
+	if !InstallerHost(host) {
+		return false
+	}
+	h := normHost(host)
+	for d, paths := range installerPaths {
+		if h != d && !strings.HasSuffix(h, "."+d) {
+			continue
+		}
+		if strings.TrimPrefix(h, "www.") != d {
+			return false
+		}
+		if i := strings.IndexAny(path, "?#"); i >= 0 {
+			path = path[:i]
+		}
+		for _, p := range paths {
+			if strings.TrimSuffix(path, "/") == p {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}

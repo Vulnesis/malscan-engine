@@ -280,11 +280,11 @@ func matchSectionView(content, execView string, files *fileIndex, section, categ
 					class = ClassContext // only in tests, docs, examples, CI or lockfiles
 				}
 			}
-			line, keep := reportableLine(p, report, eco, pkg)
+			line, keep := reportableLine(p, report, eco, pkg, files)
 			if !keep && report != content {
 				// Every line in the running files was suppressed; what is left is context.
 				class = ClassContext
-				line, keep = reportableLine(p, content, eco, pkg)
+				line, keep = reportableLine(p, content, eco, pkg, files)
 			}
 			if !keep {
 				continue
@@ -336,17 +336,29 @@ func firstMatchingLine(content string, re *regexp.Regexp) string {
 // Measured in the 2026-10-25 audit, every mint that recorded an empty matched line (P-BASE32,
 // P-XXD-DECODE and others across hex, rubygems, pub.dev, packagist, conan and julia) was a false
 // positive, and a mint with no line names nothing a reviewer can check.
-func reportableLine(p compiledPattern, content, eco, pkg string) (string, bool) {
+//
+// files is the index of content when its marker lines were blanked, and nil otherwise.
+func reportableLine(p compiledPattern, content, eco, pkg string, files *fileIndex) (string, bool) {
 	matched := false
+	var ifs *ifsCopies // read once, at the first line that needs it
 	for _, raw := range splitLines(content) {
 		if !p.re.MatchString(raw) {
 			continue
 		}
 		matched = true
 		line := trimSpace(raw)
-		if !suppressLine(p.id, line, eco, pkg) {
-			return line, true
+		if suppressLine(p.id, line, eco, pkg) {
+			continue
 		}
+		if ifsRule(p.id) {
+			if ifs == nil {
+				ifs = newIFSCopies(content, strings.ToLower(strings.TrimSpace(eco)), p.id == "P-INSTALL-IFS", files)
+			}
+			if ifs.onlySaved(line) {
+				continue
+			}
+		}
+		return line, true
 	}
 	if matched || !p.multiline {
 		return "", false
@@ -388,6 +400,10 @@ func suppressLine(id, line, eco, pkg string) bool {
 		return phpFunctionDeclRe.MatchString(line)
 	case "PHP-ASSERT-VAR":
 		return phpAssertBooleanRe.MatchString(line)
+	case "PHP-COMPOSER-PHP-EVAL":
+		return composerRunsFixedOnly(line)
+	case "G-DOWNLOAD-TFTP":
+		return eco == "go" && goModModuleRE.MatchString(line)
 	case "P-CRYPTO-WALLET":
 		return suppressKnownConstantWallet(line)
 	}
@@ -530,8 +546,8 @@ func suppressNonRoutableIPURL(id, line string) bool {
 	return allow.IP(m[1])
 }
 
-// pipeURLHostRe extracts the host of every http(s) URL on a line.
-var pipeURLHostRe = regexp.MustCompile("https?://([^/\\s\"'`\\\\)\\]},;|]+)")
+// pipeURLHostRe extracts the host and the path of every http(s) URL on a line.
+var pipeURLHostRe = regexp.MustCompile("https?://([^/\\s\"'`\\\\)\\]},;|]+)(/[^\\s\"'`\\\\)\\]},;|]*)?")
 
 // suppressVendorInstaller drops a pipe-to-shell hit whose every URL is a vendor's own
 // documented install endpoint (or a reserved example host).
@@ -553,7 +569,7 @@ func suppressVendorInstaller(line string) bool {
 		return false
 	}
 	for _, m := range hosts {
-		if !allow.InstallerHost(m[1]) {
+		if !allow.InstallerURL(m[1], m[2]) {
 			return false
 		}
 	}

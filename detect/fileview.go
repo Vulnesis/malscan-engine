@@ -32,6 +32,8 @@ type fileIndex struct {
 	segs  []fileSeg
 	lines int
 	eco   string
+	src   string // the content with its markers
+	hooks string // the npm hook text that came apart from the files
 	cache map[string]string
 }
 
@@ -56,7 +58,7 @@ func newFileIndex(content, eco string) *fileIndex {
 	if len(segs) == 0 {
 		return nil
 	}
-	return &fileIndex{segs: segs, lines: len(lines), eco: strings.ToLower(strings.TrimSpace(eco)), cache: map[string]string{}}
+	return &fileIndex{src: content, segs: segs, lines: len(lines), eco: strings.ToLower(strings.TrimSpace(eco)), cache: map[string]string{}}
 }
 
 // keep blanks every line of view (cached under its name: "content" or "exec") that is not in a file accepted by want, and every marker line.

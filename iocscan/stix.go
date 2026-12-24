@@ -229,8 +229,9 @@ func (s *IndicatorSet) Add(ind *Indicator) {
 	switch ind.Type {
 	case TypeDomain:
 		// Drop code-token-collision domains (a.top, this.global, …) so the feed
-		// can't flag JS property access as a hostname.
-		if allow.CodeTokenDomain(ind.Value) {
+		// can't flag JS property access as a hostname. The names of built-in calls stay: the matcher
+		// judges how each is used.
+		if allow.CodeTokenDomain(ind.Value) && !allow.CodeCall(ind.Value) {
 			return
 		}
 		key := domainKey(ind.Value)

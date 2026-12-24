@@ -227,9 +227,12 @@ func (m *Matcher) matchLine(s string, skipIPv4 bool) []lineMatch {
 			continue
 		}
 		dom := strings.TrimSuffix(s[loc[0]:loc[1]], ".")
+		if allow.CodeCall(dom) && !inWebAddress(s, loc[0]) {
+			continue
+		}
 		if ind := m.set.LookupDomain(dom); ind != nil {
 			if mm := add(TypeDomain, dom, loc[0], ind); mm != nil {
-				mm.codeToken = looksLikeCodeToken(s, loc[0]) || continuesAsMemberChain(s, loc[1])
+				mm.codeToken = looksLikeCodeToken(s, loc[0]) || continuesAsMemberChain(s, loc[1]) || macBundleName(s, loc[0], loc[1])
 			}
 		}
 	}
@@ -949,6 +952,29 @@ func sharedHostClass(mm lineMatch) detect.Class {
 	}
 	return ""
 }
+
+// macBundleName reports whether the bare name at s[start:end] is a macOS application: `app "Sumi.app"` in a
+// Homebrew cask, or a path such as Sumi.app/Contents. A name with a capital in any other string stays a host.
+func macBundleName(s string, start, end int) bool {
+	dom := s[start:end]
+	if !strings.HasSuffix(dom, ".app") || strings.ToLower(dom) == dom || strings.Contains(s, "://") {
+		return false
+	}
+	return strings.HasPrefix(s[end:], "/Contents/") || caskAppRE.MatchString(s[max(0, start-200):start])
+}
+
+var caskAppRE = regexp.MustCompile(`(?:^\s*(?:app|suite)\s+|\btarget:\s*)"[^"]*$`)
+
+// inWebAddress reports whether the name at s[start:] is the host of an http or https address, also one that is
+// joined from two texts: 'https://' + 'x.example', or "https://%s/a" with the host among its values.
+func inWebAddress(s string, start int) bool {
+	before := strings.ToLower(s[max(0, start-300):start])
+	at := strings.LastIndex(before, "http")
+	return at >= 0 && webAddressRE.MatchString(before[at:])
+}
+
+var webAddressRE = regexp.MustCompile("^https?://(?:[^\\s\"'`<>()/]*|" +
+	"(?:%[sv]|\\{\\w*\\}|\\$\\w+|\\$\\{\\w*\\})?(?:/[^\\s\"'`]*)?[\"'`][^;]*[\"'`])$")
 
 // continuesAsMemberChain reports whether the text right after a bare-domain match carries on as an
 // identifier chain: `payload.info.total_token_usage`, `payload.info(`, `payload.info_`. A hostname

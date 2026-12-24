@@ -42,6 +42,9 @@ var wellKnownConstants = func() map[string]string {
 	add("USDC (Arbitrum One)", "0xaf88d065e77c8cC2239327C5EDb3A432268e5831")
 	add("USDC.e bridged (Arbitrum One)", "0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8")
 	add("USDT (Arbitrum One)", "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9")
+
+	// A donation address its owner prints at install. Money sent there reaches the author, so it names no thief.
+	add("core-js donation address", "bc1qlea7544qtsmj2rayg0lthvza9fau63ux0fstcz")
 	return m
 }()
 
@@ -50,7 +53,7 @@ func normHex(s string) string {
 	return strings.TrimPrefix(s, "0x")
 }
 
-// KnownConstant reports whether s (a hex token, with or without 0x, any case) is a well-known
+// KnownConstant reports whether s (a hex token, with or without 0x, or an address, in any case) is a well-known
 // public constant, and names it. A wallet-shaped match on one of these is not an indicator.
 func KnownConstant(s string) (string, bool) {
 	name, ok := wellKnownConstants[normHex(s)]

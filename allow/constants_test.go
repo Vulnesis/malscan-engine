@@ -8,11 +8,18 @@ import (
 
 func TestKnownConstantsAreWellFormed(t *testing.T) {
 	addr := regexp.MustCompile(`^[0-9a-f]{40}$`)
+	bech32 := regexp.MustCompile(`^bc1[02-9ac-hj-np-z]{39,59}$`)
 	word := regexp.MustCompile(`^[0-9a-f]{64}$`)
 	for v, name := range wellKnownConstants {
 		if strings.HasPrefix(name, "secp256k1") {
 			if !word.MatchString(v) {
 				t.Errorf("%s: %q is not 64 hex digits", name, v)
+			}
+			continue
+		}
+		if strings.HasPrefix(v, "bc1") {
+			if !bech32.MatchString(v) {
+				t.Errorf("%s: %q is not a Bitcoin address", name, v)
 			}
 			continue
 		}

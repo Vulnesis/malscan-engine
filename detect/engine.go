@@ -58,7 +58,9 @@ func Detect(ctx *PackageContext) []Finding {
 		// marked its files: see fileIndex and matchSectionView.
 		var files *fileIndex
 		if !ctx.PkgbuildExecutes {
-			files = newFileIndex(ctx.PkgbuildContent, ctx.Ecosystem)
+			if files = newFileIndex(ctx.PkgbuildContent, ctx.Ecosystem); files != nil {
+				files.hooks = ctx.InstallScriptContent
+			}
 		}
 		if ctx.capEnabled(CapManifestPatterns) {
 			f = matchSectionView(ctx.PkgbuildContent, pkgView, files, "pkgbuild_analysis", "pkgbuild", "", ctx.PkgbuildExecutes, ctx.Ecosystem, ctx.Name, f)
@@ -70,7 +72,7 @@ func Detect(ctx *PackageContext) []Finding {
 			f = matchSectionView(ctx.PkgbuildContent, pkgView, files, "gtfobins_analysis", "gtfobins", "", ctx.PkgbuildExecutes, ctx.Ecosystem, ctx.Name, f)
 		}
 		if ctx.capEnabled(CapShellObfuscation) {
-			f = append(f, analyzeShell(ctx.PkgbuildContent, "", "")...)
+			f = append(f, analyzeShell(ctx.PkgbuildContent, ctx.Ecosystem, ctx.InstallScriptContent, "", "")...)
 		}
 		setSurface(f[n:], pkgSurface)
 	}
@@ -81,7 +83,7 @@ func Detect(ctx *PackageContext) []Finding {
 			f = matchSection(ctx.InstallScriptContent, "gtfobins_analysis", "gtfobins", "IS-", true, ctx.Ecosystem, ctx.Name, f)
 		}
 		if ctx.capEnabled(CapShellObfuscation) {
-			f = append(f, analyzeShell(ctx.InstallScriptContent, "IS-", "(in install script)")...)
+			f = append(f, analyzeShell(ctx.InstallScriptContent, ctx.Ecosystem, "", "IS-", "(in install script)")...)
 		}
 		f = append(f, analyzeInstallTopLevel(ctx)...)
 		setSurface(f[n:], SurfaceInstall)

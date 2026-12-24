@@ -346,6 +346,9 @@ var genericServiceHosts = map[string]bool{
 	"vitejs.dev": true, "tailwindcss.com": true, "www.tailwindcss.com": true,
 	"daisyui.com":    true,
 	"readthedocs.io": true, "readthedocs.org": true,
+	// The site of the protocol and the host of a build badge, both named in ordinary READMEs. A url
+	// indicator on them still counts (payloadCapableHosts).
+	"modelcontextprotocol.io": true, "actions-badge.atrox.dev": true,
 	"docs.rs": true, "js.org": true, "deno.land": true, "nuxt.com": true,
 	"vueuse.org": true, "vueuse.com": true,
 	"docs.python.org": true, "python.org": true, "nodejs.org": true,
@@ -482,6 +485,7 @@ var payloadCapableHosts = map[string]bool{
 	"cdn.jsdelivr.net": true, "jsdelivr.net": true, "fastly.jsdelivr.net": true,
 	"cdnjs.cloudflare.com": true, "unpkg.com": true, "esm.sh": true,
 	"skypack.dev": true, "ga.jspm.io": true, "rawgit.com": true, "gitcdn.xyz": true,
+	"modelcontextprotocol.io": true, "actions-badge.atrox.dev": true,
 	"discord.com": true, "discordapp.com": true, "telegram.org": true,
 	"core.telegram.org": true, "api.telegram.org": true,
 }
@@ -603,6 +607,13 @@ var codeIdentSLDs = map[string]bool{
 	"notification": true, "publisher": true,
 }
 
+// codeCalls are built-in functions and a language that are also host names. The matcher reads them as a host
+// in a web address (CodeCall).
+var codeCalls = map[string]bool{"performance.now": true, "date.now": true, "vb.net": true}
+
+// CodeCall reports whether host is one of the built-in names above.
+func CodeCall(host string) bool { return codeCalls[normHost(host)] }
+
 // CodeTokenDomain reports whether host is almost certainly a code-token access
 // (property chain) rather than a real hostname: its TLD is a code-colliding
 // word-gTLD AND the label immediately before it is short (<=3 chars) or a
@@ -610,7 +621,7 @@ var codeIdentSLDs = map[string]bool{
 // `mybrand.xyz`) have a distinctive SLD and are NOT matched here.
 func CodeTokenDomain(host string) bool {
 	h := normHost(host)
-	if SourceFileName(h) {
+	if SourceFileName(h) || codeCalls[h] {
 		return true
 	}
 	parts := strings.Split(h, ".")

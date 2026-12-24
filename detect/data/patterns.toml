@@ -2839,9 +2839,11 @@ override_gate = true
 [[install_script_analysis]]
 id = "PHP-COMPOSER-PHP-EVAL"
 file_exts = ["composer.json"]
-pattern = 'php\s+-r\s+[^\n]{0,120}(eval|base64_decode|system|exec)'
+# The name of a function that evaluates, decodes or runs a command, or a function that is named at run time. Calls
+# that only run a fixed command of the project are left out in detect/composer_run.go.
+pattern = '''(?i:php\s+-r\s[^\n]{0,1000}(?:(?:\b|\\[nrt])(?:eval|create_function|call_user_func(?:_array)?|base64_decode|gzinflate|gzuncompress|str_rot13|hex2bin|system|exec|shell_exec|passthru|proc_open|popen|pcntl_exec)\b|(?:\bassert|\$\w+)(?:\s|\\+[nrt]|\\*/\*.*?\*\\*/|(?:#|//).*?\\+n)*\(|["']assert\\?["']|`))'''
 points = 55
-description = "Composer script invokes php -r with an eval/base64_decode/system payload"
+description = "Composer script invokes php -r with an evaluator, a decoder or a command"
 override_gate = true
 
 # ---------------------------------------------------------------------------
