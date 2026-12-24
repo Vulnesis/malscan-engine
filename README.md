@@ -242,7 +242,15 @@ for _, pkg := range packages {
 matching, evidence shape and dedup. Passing `Options{Set: preloaded}` to `Scan` likewise skips
 the loader and scans against an already-loaded set.
 
+### URL prefixes
+
+A bundle of the public index can hold `[url:value LIKE 'https://host.example/hook/123/%']`: every
+URL that starts with that text matches. The scheme, the whole host and part of the path are
+required, and one `%` at the end is the only wildcard. Any other `LIKE` pattern is refused, and
+`Load` returns an `unsupported-pattern` `Warning` with the number of them.
+
 ### What a hit weighs
+
 
 A hit is `ClassEvidence` (it mints) unless something about where it sits says it cannot name a
 host the package talks to. Those hits are still returned, as `ClassContext`: they corroborate

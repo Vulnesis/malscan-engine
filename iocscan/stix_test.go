@@ -25,7 +25,7 @@ func TestParseBundleExtractsIndicators(t *testing.T) {
 		},
 	)
 
-	inds, err := parseBundle([]byte(bundle))
+	inds, _, err := parseBundle([]byte(bundle))
 	if err != nil {
 		t.Fatalf("parseBundle: %v", err)
 	}

@@ -248,7 +248,11 @@ func (l *FeedLoader) load(forceFresh, wantAll bool, ecosystems ...string) (*Indi
 		if w != nil {
 			warnings = append(warnings, *w)
 		}
-		inds, perr := parseBundle(data)
+		inds, refused, perr := parseBundle(data)
+		if refused > 0 {
+			warnings = append(warnings, Warning{Code: "unsupported-pattern", Feed: slug,
+				Message: fmt.Sprintf("%d indicators have a LIKE pattern this version does not accept", refused)})
+		}
 		if perr != nil {
 			feedFailures++
 			warnings = append(warnings, Warning{Code: "parse-error", Feed: slug, Message: perr.Error()})

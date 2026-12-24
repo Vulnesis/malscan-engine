@@ -51,6 +51,7 @@ type ExternalRef struct {
 type Indicator struct {
 	Type         IndicatorType // domain | ipv4 | ipv6 | url
 	Value        string        // the observable value (e.g. "evil.example", "185.100.157.127")
+	Prefix       bool          // a url: Value is what a matching URL starts with
 	Name         string        // STIX `name`
 	Description  string        // STIX `description`
 	Severity     string        // parsed from the `severity:<x>` label, if present
@@ -93,21 +94,36 @@ var observableTypeMap = map[string]IndicatorType{
 	"url":         TypeURL,
 }
 
-// parseBundle unmarshals a STIX 2.1 bundle and returns its indicators. Non-
-// indicator objects (marking-definition, identity) and indicators whose pattern
-// is not a recognised single-value comparison are skipped without error.
-func parseBundle(data []byte) ([]*Indicator, error) {
+// likeRe matches a LIKE comparison, and urlPrefixRe the one form of it that is accepted:
+// `[url:value LIKE 'https://host.example/path%']`, a URL that starts with the text before the
+// "%". The scheme, the whole host and part of the path are required, so that no pattern can
+// match a whole site. "_" stands for any character in LIKE, so a pattern that has one is refused.
+var (
+	likeRe      = regexp.MustCompile(`(?i)^\[[a-z0-9-]+:value\s+(?:NOT\s+)?LIKE\s`)
+	urlPrefixRe = regexp.MustCompile(`^\[url:value\s+LIKE\s+'(https?://[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?::[0-9]+)?/[^'%_\\\s]+)%'\]$`)
+)
+
+// parseBundle unmarshals a STIX 2.1 bundle and returns its indicators, and how many LIKE
+// patterns it refused. Non-indicator objects (marking-definition, identity) and indicators
+// whose pattern is not a recognised single-value comparison are skipped without error.
+func parseBundle(data []byte) (out []*Indicator, refused int, err error) {
 	var b stixBundle
 	if err := json.Unmarshal(data, &b); err != nil {
-		return nil, fmt.Errorf("parse stix bundle: %w", err)
+		return nil, 0, fmt.Errorf("parse stix bundle: %w", err)
 	}
-	out := make([]*Indicator, 0, len(b.Objects))
+	out = make([]*Indicator, 0, len(b.Objects))
 	for _, o := range b.Objects {
 		if o.Type != "indicator" {
 			continue
 		}
 		ind := indicatorFromPattern(o.Pattern)
+		if m := urlPrefixRe.FindStringSubmatch(o.Pattern); m != nil {
+			ind = &Indicator{Type: TypeURL, Value: m[1], Prefix: true}
+		}
 		if ind == nil {
+			if likeRe.MatchString(o.Pattern) {
+				refused++
+			}
 			continue
 		}
 		ind.Name = o.Name
@@ -119,7 +135,7 @@ func parseBundle(data []byte) ([]*Indicator, error) {
 		ind.Ecosystem = labelValue(o.Labels, "ecosystem")
 		out = append(out, ind)
 	}
-	return out, nil
+	return out, refused, nil
 }
 
 // hashPatternRe extracts a file-hash hex value from a STIX `file:hashes`
@@ -198,6 +214,8 @@ type IndicatorSet struct {
 	domains map[string]*Indicator
 	ips     map[string]*Indicator
 	urls    map[string]*Indicator
+	// urlPrefixes holds the Prefix indicators by the host of their URL.
+	urlPrefixes map[string][]*Indicator
 }
 
 // NewIndicatorSet returns an empty set ready to Add / Merge into.
@@ -206,6 +224,8 @@ func NewIndicatorSet() *IndicatorSet {
 		domains: make(map[string]*Indicator),
 		ips:     make(map[string]*Indicator),
 		urls:    make(map[string]*Indicator),
+
+		urlPrefixes: make(map[string][]*Indicator),
 	}
 }
 
@@ -252,11 +272,37 @@ func (s *IndicatorSet) Add(ind *Indicator) {
 		if allow.BenignDocURL(ind.Value) {
 			return
 		}
+		if ind.Prefix {
+			s.addURLPrefix(ind)
+			return
+		}
 		key := strings.ToLower(ind.Value)
 		if prev, ok := s.urls[key]; !ok || replaces(prev, ind) {
 			s.urls[key] = ind
 		}
 	}
+}
+
+// addURLPrefix is Add for a Prefix indicator.
+func (s *IndicatorSet) addURLPrefix(ind *Indicator) {
+	host := urlAuthority(strings.ToLower(ind.Value))
+	for i, prev := range s.urlPrefixes[host] {
+		if strings.EqualFold(prev.Value, ind.Value) {
+			if replaces(prev, ind) {
+				s.urlPrefixes[host][i] = ind
+			}
+			return
+		}
+	}
+	s.urlPrefixes[host] = append(s.urlPrefixes[host], ind)
+}
+
+// urlAuthority is the text between "://" and the next "/". It reads any text: package source
+// has URLs that net/url refuses, with an unfinished escape for example.
+func urlAuthority(u string) string {
+	_, rest, _ := strings.Cut(u, "://")
+	host, _, _ := strings.Cut(rest, "/")
+	return host
 }
 
 // replaces reports whether next should take prev's place: an externally-sourced indicator
@@ -311,14 +357,28 @@ func ipKey(v string) string {
 	return strings.ToLower(v)
 }
 
-// LookupURL returns the indicator for an exact (case-insensitive) URL, or nil.
+// LookupURL returns the indicator for a URL (case-insensitive), or nil: the one for exactly
+// this URL, or else a Prefix indicator it starts with.
 func (s *IndicatorSet) LookupURL(u string) *Indicator {
-	return s.urls[strings.ToLower(u)]
+	low := strings.ToLower(u)
+	if ind := s.urls[low]; ind != nil || len(s.urlPrefixes) == 0 {
+		return ind
+	}
+	for _, ind := range s.urlPrefixes[urlAuthority(low)] {
+		if strings.HasPrefix(low, strings.ToLower(ind.Value)) {
+			return ind
+		}
+	}
+	return nil
 }
 
 // Len reports the total number of indicators across all kinds.
 func (s *IndicatorSet) Len() int {
-	return len(s.domains) + len(s.ips) + len(s.urls)
+	n := len(s.domains) + len(s.ips) + len(s.urls)
+	for _, inds := range s.urlPrefixes {
+		n += len(inds)
+	}
+	return n
 }
 
 // Empty reports whether the set holds no indicators.
