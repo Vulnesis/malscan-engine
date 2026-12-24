@@ -71,6 +71,7 @@ func (m *Matcher) matchText(filePath, relPath, content string) []Evidence {
 	lists := &dataLists{lines: lines}
 	fileTier := tier
 	var ev []Evidence
+	var cuts []string
 	for i, line := range lines {
 		// A processor's member separator starts the next file of a concatenated package; that
 		// member's own path sets the tier until the next separator. The header line is the
@@ -97,6 +98,7 @@ func (m *Matcher) matchText(filePath, relPath, content string) []Evidence {
 			class = detect.ClassContext
 		}
 		for _, mm := range m.matchLine(line, skipIPFile || minified) {
+			cuts = append(cuts, mm.cut)
 			hc := worstClass(worstClass(class, indicatorClassFloor(mm.ind)), worstClass(codeTokenClass(mm), sharedHostClass(mm)))
 			if hc == "" && dataHit(mm, lists, i) {
 				hc = detect.ClassContext
@@ -117,7 +119,7 @@ func (m *Matcher) matchText(filePath, relPath, content string) []Evidence {
 			})
 		}
 	}
-	return ev
+	return withoutCuts(ev, cuts)
 }
 
 // matchBytes dispatches to the binary or text matcher based on a content sniff.
@@ -141,7 +143,12 @@ func (m *Matcher) matchBinary(filePath, relPath string, data []byte) []Evidence 
 	for _, sh := range extractStrings(data, stringMinLen) {
 		// Binary string extraction keeps IPv4 matching — a hardcoded address in
 		// an ELF/agent is a real indicator, not minified-source noise.
-		for _, mm := range m.matchLine(sh.value, false) {
+		matches := m.matchLine(sh.value, false)
+		text := sh.value
+		for _, mm := range matches {
+			text = withoutCut(text, mm.cut)
+		}
+		for _, mm := range matches {
 			key := string(mm.typ) + "|" + strings.ToLower(mm.value)
 			if seen[key] {
 				continue
@@ -156,11 +163,34 @@ func (m *Matcher) matchBinary(filePath, relPath string, data []byte) []Evidence 
 				IsBinary:       true,
 				Class:          worstClass(worstClass(class, indicatorClassFloor(mm.ind)), sharedHostClass(mm)),
 				ByteOffset:     sh.offset + int64(mm.col),
-				MatchedLine:    truncate(sh.value, 200),
+				MatchedLine:    truncate(text, 200),
 			})
 		}
 	}
 	return ev
+}
+
+// withoutCuts takes what followed a matched URL prefix out of the evidence text.
+func withoutCuts(ev []Evidence, cuts []string) []Evidence {
+	for _, cut := range cuts {
+		for i := range ev {
+			ev[i].MatchedLine = withoutCut(ev[i].MatchedLine, cut)
+			for _, around := range [][]string{ev[i].ContextBefore, ev[i].ContextAfter} {
+				for j := range around {
+					around[j] = withoutCut(around[j], cut)
+				}
+			}
+		}
+	}
+	return ev
+}
+
+// withoutCut leaves a short cut in place: it is no login, and it can be part of another word.
+func withoutCut(text, cut string) string {
+	if len(cut) < 6 {
+		return text
+	}
+	return strings.ReplaceAll(text, cut, "")
 }
 
 // ── Matching core ───────────────────────────────────────────────────────────
@@ -176,6 +206,8 @@ type lineMatch struct {
 	// inURL marks a domain or address hit that is the host of (or sits inside) a URL on the
 	// line: an endpoint, never a data-list element.
 	inURL bool
+	// cut is what followed a matched URL prefix.
+	cut string
 	// zoneRecord marks an address that is the RDATA of a DNS A/AAAA record (ipInZoneRecord).
 	zoneRecord bool
 }
@@ -212,7 +244,15 @@ func (m *Matcher) matchLine(s string, skipIPv4 bool) []lineMatch {
 	var urlSpans [][]int
 	lookupURL := func(u string, col int) {
 		if ind := m.set.LookupURL(u); ind != nil {
-			add(TypeURL, u, col, ind)
+			// Report a prefix as the feed has it, so that a clear of it reaches the hit. What
+			// follows it can be a login.
+			value := u
+			if ind.Prefix && len(ind.Value) <= len(u) {
+				value = ind.Value
+			}
+			if mm := add(TypeURL, value, col, ind); mm != nil {
+				mm.cut = u[len(value):]
+			}
 		}
 	}
 	lookupHost := func(host string, col int) {

@@ -26,6 +26,7 @@ package allow
 
 import (
 	"net"
+	"regexp"
 	"strings"
 )
 
@@ -522,6 +523,37 @@ var sharedHostCIDRs = func() []*net.IPNet {
 	}
 	return out
 }()
+
+// messageHosts serve one hook or bot for each user, like some of payloadCapableHosts.
+var messageHosts = map[string]bool{"hooks.slack.com": true}
+
+var (
+	accountNumber = regexp.MustCompile(`[0-9]{5,}`)
+	pathParts     = regexp.MustCompile(`[^/]+/`)
+)
+
+// BroadURLPrefix reports whether a URL that starts like prefix can belong to anybody: the host
+// serves many users and the path does not name one. It needs an account number, or an owner and
+// what is theirs (https://github.com/owner/repo/). Below /api/ only the number counts, because
+// every user has the same path there.
+func BroadURLPrefix(prefix string) bool {
+	_, rest, _ := strings.Cut(prefix, "://")
+	host, path, _ := strings.Cut(rest, "/")
+	host, _, _ = strings.Cut(strings.ToLower(host), ":")
+	many := SharedHost(host)
+	for h := host; h != "" && !many; _, h, _ = strings.Cut(h, ".") {
+		many = payloadCapableHosts[h] || messageHosts[h]
+	}
+	if !many || accountNumber.MatchString(path) {
+		return false
+	}
+	want := 2
+	if messageHosts[host] {
+		want = 3
+	}
+
+	return strings.HasPrefix(strings.ToLower(path), "api/") || len(pathParts.FindAllString(path, -1)) < want
+}
 
 // SharedHost reports whether value (a bare host or an IP address) is a multi-tenant platform
 // front end whose bare match cannot identify a tenant. See sharedHostNames.

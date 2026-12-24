@@ -97,7 +97,7 @@ var observableTypeMap = map[string]IndicatorType{
 // likeRe matches a LIKE comparison, and urlPrefixRe the one form of it that is accepted:
 // `[url:value LIKE 'https://host.example/path%']`, a URL that starts with the text before the
 // "%". The scheme, the whole host and part of the path are required, so that no pattern can
-// match a whole site. "_" stands for any character in LIKE, so a pattern that has one is refused.
+// match a whole site, and allow.BroadURLPrefix asks for more where a site has many users. "_" stands for any character in LIKE, so a pattern that has one is refused.
 var (
 	likeRe      = regexp.MustCompile(`(?i)^\[[a-z0-9-]+:value\s+(?:NOT\s+)?LIKE\s`)
 	urlPrefixRe = regexp.MustCompile(`^\[url:value\s+LIKE\s+'(https?://[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?::[0-9]+)?/[^'%_\\\s]+)%'\]$`)
@@ -117,7 +117,7 @@ func parseBundle(data []byte) (out []*Indicator, refused int, err error) {
 			continue
 		}
 		ind := indicatorFromPattern(o.Pattern)
-		if m := urlPrefixRe.FindStringSubmatch(o.Pattern); m != nil {
+		if m := urlPrefixRe.FindStringSubmatch(o.Pattern); m != nil && !allow.BroadURLPrefix(m[1]) {
 			ind = &Indicator{Type: TypeURL, Value: m[1], Prefix: true}
 		}
 		if ind == nil {

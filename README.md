@@ -246,8 +246,10 @@ the loader and scans against an already-loaded set.
 
 A bundle of the public index can hold `[url:value LIKE 'https://host.example/hook/123/%']`: every
 URL that starts with that text matches. The scheme, the whole host and part of the path are
-required, and one `%` at the end is the only wildcard. Any other `LIKE` pattern is refused, and
-`Load` returns an `unsupported-pattern` `Warning` with the number of them.
+required, and one `%` at the end is the only wildcard. On a site that serves many users, the
+path has to name one of them. Any other `LIKE` pattern is refused, and `Load` returns an
+`unsupported-pattern` `Warning` with the number of them. A hit reports the prefix, without what
+followed it.
 
 ### What a hit weighs
 
