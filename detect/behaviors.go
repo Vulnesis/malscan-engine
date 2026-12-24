@@ -116,10 +116,17 @@ func analyzeBadActorBehaviors(ctx *PackageContext) []Finding {
 	// what runs at install: the install hook lines and the files they run (npmHookFiles). Read over
 	// the whole tarball, JS-INSTALL-REMOTE-IMPORT matched browser ESM imports from CDNs in library
 	// files: the 2026-10-25 audit found 0 of its 69 matches in a hook path, and 52 of those packages
-	// had no install hook at all. A caller with only a manifest keeps the old whole-content test.
+	// had no install hook at all. Without hook text, the hooks are
+	// read from the package.json in the root. A caller with only a manifest keeps the whole-content test.
 	npmScope, npmHooked := combined, hasInstallHook(manifest)
-	if hooks != "" && (eco == "npm" || eco == "node") {
-		npmScope = npmInstallLines(hooks) + "\n" + npmHookFiles(ctx)
+	npmHooks, known := hooks, hooks != ""
+	if !known {
+		npmHooks, known = npmHooksFromManifest(manifest, eco)
+	}
+	if known && (eco == "npm" || eco == "node") {
+		scoped := *ctx
+		scoped.InstallScriptContent = npmHooks
+		npmScope = npmInstallLines(npmHooks) + "\n" + npmHookFiles(&scoped)
 		npmHooked = strings.TrimSpace(npmScope) != ""
 	}
 	if (eco == "npm" || eco == "node" || eco == "") && npmHooked {
