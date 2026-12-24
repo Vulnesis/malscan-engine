@@ -1,7 +1,6 @@
 // Package ioc extracts indicators of compromise (and artifact hashes) from a
 // malicious package's PKGBUILD, install scripts, and latest-commit diff. It is
-// dependency-free apart from the sibling detect package (for the GitCommit type)
-// so it can be reused across the VDB processors and package-firewall.
+// dependency-free apart from its sibling packages, so it can be reused across the VDB processors and package-firewall.
 package ioc
 
 import (
@@ -10,6 +9,7 @@ import (
 
 	"github.com/vulnesis/malscan-engine/allow"
 	"github.com/vulnesis/malscan-engine/detect"
+	"github.com/vulnesis/malscan-engine/iocscan"
 )
 
 // IOC is an indicator of compromise extracted from a malicious package. Type
@@ -30,6 +30,9 @@ type RepoData struct {
 }
 
 const maxIOCs = 60
+
+// lineWindow is how much of a line before and after an address is read. A minified file is one line.
+const lineWindow = 4096
 
 var (
 	iocIPv4RE       = regexp.MustCompile(`\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b`)
@@ -93,10 +96,24 @@ func ExtractIOCs(repo *RepoData) []IOC {
 			emit(t, u, "")
 		}
 	}
-	for _, ip := range iocIPv4RE.FindAllString(content, -1) {
+	for _, loc := range iocIPv4RE.FindAllStringIndex(content, -1) {
 		// Skip loopback/null and version/coordinate-shaped quads (all octets <=31),
 		// so version tables in package source don't get minted as IP IOCs.
+		ip := content[loc[0]:loc[1]]
 		if ip == "127.0.0.1" || ip == "0.0.0.0" || allow.VersionLikeIP(ip) {
+			continue
+		}
+		// The place tells the rest: <version>12.3.5.68</version> of a .nuspec is not an address.
+		// Another place in the same text can still be one. The line is cut to what the check reads.
+		from, to := max(0, loc[0]-lineWindow), min(len(content), loc[1]+lineWindow)
+		if i := strings.LastIndexByte(content[from:loc[0]], '\n'); i >= 0 {
+			from += i + 1
+		}
+		if i := strings.IndexByte(content[loc[1]:to], '\n'); i >= 0 {
+			to = loc[1] + i
+		}
+		line, at := content[from:to], loc[0]-from
+		if !iocscan.IPv4IsAddress(line, at, loc[1]-from) || iocscan.IPv4InVersionCall(line, at) {
 			continue
 		}
 		emit("ipv4", ip, "")

