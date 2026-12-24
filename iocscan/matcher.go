@@ -996,7 +996,7 @@ func macBundleName(s string, start, end int) bool {
 	return strings.HasPrefix(s[end:], "/Contents/") || caskAppRE.MatchString(s[max(0, start-200):start])
 }
 
-var caskAppRE = regexp.MustCompile(`(?:^\s*(?:app|suite)\s+|\btarget:\s*)"[^"]*$`)
+var caskAppRE = regexp.MustCompile(`^\s*(?:app|suite|artifact)\s+[^\n]*"[^"]*$`)
 
 // inWebAddress reports whether the name at s[start:] is the host of an http or https address, also one that is
 // joined from two texts: 'https://' + 'x.example', or "https://%s/a" with the host among its values.
