@@ -126,6 +126,7 @@ func analyzeBadActorBehaviors(ctx *PackageContext) []Finding {
 	if known && (eco == "npm" || eco == "node") {
 		scoped := *ctx
 		scoped.InstallScriptContent = npmHooks
+		out = append(out, analyzeHookInstalls(npmHooks)...)
 		npmScope = npmInstallLines(npmHooks) + "\n" + npmHookFiles(&scoped)
 		npmHooked = strings.TrimSpace(npmScope) != ""
 	}

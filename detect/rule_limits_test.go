@@ -327,6 +327,9 @@ func TestHostileTextIsReadInTime(t *testing.T) {
 		"many commands":        npmPkg("postinstall: node r.js\n", "r.js", "'child_process';b=await r.arrayBuffer();fs.writeFile(f,Buffer.from(b));"+repeat("exec('tar x',['a']);", 20000)),
 		"IFS uses, one shell":  {Name: "p", Ecosystem: "npm", InstallScriptContent: "postinstall: " + repeat("s=$IFS;IFS=$s;", 20000)},
 		"IFS many files":       {Name: "p", Ecosystem: "npm", PkgbuildContent: repeat("// ==== a.js ====\ns=$IFS;sh a.js;IFS=$s\n", 9000)},
+		"sudo flags":           {Name: "p", Ecosystem: "npm", InstallScriptContent: "postinstall: " + repeat("sudo -u a ", 20000)},
+		"cmd switches":         {Name: "p", Ecosystem: "npm", InstallScriptContent: "postinstall: cmd " + repeat("/d", 60000)},
+		"nested shells":        {Name: "p", Ecosystem: "npm", InstallScriptContent: "postinstall: " + repeat("npm_config_global=true sh -ce ", 9000)},
 		"rust matches":         hookFixture("cargo", rust+repeat("match a{", 20000)),
 		"rust match arms":      hookFixture("cargo", rust+"fn a(){match a{"+repeat("Some(p)=>p,", 20000)+"}}"),
 		"rust method chain":    hookFixture("cargo", rust+"fn a(){a"+repeat(".map(|p|p)", 15000)+"}"),
@@ -337,6 +340,9 @@ func TestHostileTextIsReadInTime(t *testing.T) {
 		"rust open macros":     hookFixture("cargo", rust+repeat("macro_rules! a{(", 15000)),
 		"shifts on one line":   hookFixture("aur", repeat("$((1<<a)) ", 20000)),
 		"open arithmetic":      hookFixture("aur", repeat("((", 90000)+"1<<a"),
+		"open substitutions":   {Name: "p", Ecosystem: "npm", InstallScriptContent: "postinstall: " + repeat("$(", 90000)},
+		"nested substitution":  {Name: "p", Ecosystem: "npm", InstallScriptContent: "postinstall: " + repeat("$(", 40000) + repeat(")", 40000)},
+		"repeated -c":          {Name: "p", Ecosystem: "npm", InstallScriptContent: "postinstall: sh " + repeat("-c ", 30000)},
 		"composer calls":       {Name: "p", Ecosystem: "packagist", InstallScriptContent: `{"scripts":{"a":["` + repeat("php -r exec('vendor/bin/a');", 6000) + `"]}}`},
 	} {
 		at := cpuTime()

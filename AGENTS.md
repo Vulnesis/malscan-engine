@@ -123,6 +123,9 @@ and gated via `config.EcosystemConfig.Enabled`.
      and `NUGET-ASSEMBLYLOAD-EGRESS` match only install-hook text (`build.rs`,
      nuget install scripts and MSBuild targets), never the whole crate or nupkg.
      A path documented in one file and a write call in another is not persistence.
+   - **A hook that installs another package asks for review** (`detect/hook_installs.go`).
+     `HOOK-INSTALLS-PACKAGE` is a trigger: it neither publishes nor blocks. `NeedsReview` returns it, so a
+     scanner can hold the package for a person.
    - **A cargo config finding is dropped only when every use of the path is harmless**
      (`detect/cargo_config.go`): a comment, a printed text, a read, a question such as `exists()`, or a
      `rerun-if-changed` line. The path is followed through names, functions and lists. A use that is not
