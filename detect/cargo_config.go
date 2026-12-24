@@ -23,7 +23,9 @@ var (
 	cargoFileRE = regexp.MustCompile(`(?:^|[/\\])config(?:\.toml)?$`)
 	// rustReadOnlyRE is a chain, without spaces, that opens a file for reading.
 	rustReadOnlyRE = regexp.MustCompile(`^(?:std::)?(?:fs::)?(?:OpenOptions::new|File::options)\(\)(?:\.read\(true\))+$`)
-	rustHoleRE     = regexp.MustCompile(`\{([A-Za-z_]\w*)[:}]`)
+	// cargoWriteCallRE finds a call that writes a file.
+	cargoWriteCallRE = regexp.MustCompile(`(?:fs::write|\.write\s*\(|OpenOptions|File::create|write_to_path)`)
+	rustHoleRE       = regexp.MustCompile(`\{([A-Za-z_]\w*)[:}]`)
 )
 
 func wordSet(s string) map[string]bool {
@@ -39,7 +41,7 @@ var (
 	rustPassFns = wordSet(`Some Ok Err Path::new PathBuf::from OsStr::new OsString::from String::from Box::new Arc::new
 		Rc::new Vec::from env::var env::var_os fs::canonicalize iter::once Error::new Error::other`)
 	// Functions that only read the file they are given.
-	rustReadFns = wordSet(`fs::read fs::read_to_string fs::read_dir fs::metadata fs::symlink_metadata fs::exists File::open`)
+	rustReadFns = wordSet(`fs::read fs::read_to_string fs::metadata fs::symlink_metadata fs::exists File::open`)
 	// Methods whose result still holds what they are called on, or what they are given.
 	rustPassMethods = wordSet(`clone to_path_buf to_str to_string to_string_lossy to_owned into into_owned as_path as_ref
 		as_os_str as_str as_deref into_os_string into_string unwrap unwrap_or unwrap_or_else unwrap_or_default expect ok
@@ -47,12 +49,15 @@ var (
 		join with_extension with_file_name or or_else get first last next peekable zip trim as_bytes flatten strip_prefix
 		and_then map filter filter_map flat_map find inspect map_err context with_context values file_name as_slice to_vec pop`)
 	// Methods that only ask something about what they are called on.
-	rustAskMethods = wordSet(`exists is_file is_dir is_symlink try_exists metadata symlink_metadata read_dir is_some is_none
+	rustAskMethods = wordSet(`exists is_file is_dir is_symlink try_exists metadata symlink_metadata is_some is_none
 		is_ok is_err is_empty len starts_with ends_with contains contains_key eq ne is_absolute is_relative count any all
 		position is_some_and is_ok_and for_each sort dedup clear retain`)
 	// Methods whose argument is a question or a message.
 	rustAskArgs = wordSet(`expect context with_context contains contains_key starts_with ends_with eq ne get any all position
 		filter find inspect is_some_and is_ok_and for_each retain strip_prefix`)
+	// Methods and macros that compare a value with another one.
+	rustCompares = wordSet(`contains contains_key starts_with ends_with eq ne get position find strip_prefix matches assert_eq
+		assert_ne debug_assert_eq debug_assert_ne`)
 	// Methods that call what they are given with what they are called on.
 	rustCallMethods = wordSet(`and_then map filter filter_map flat_map find inspect map_err any all position is_some_and is_ok_and
 		for_each retain`)
@@ -112,15 +117,25 @@ type rustReader struct {
 	queue  []int
 	kept   bool
 	cut    bool // the text ends inside a string or a comment
+	writes bool // the script has a call that writes a file
+	opens  bool // other files, or another current folder, take part in the script
 }
 
 // cargoWork is how many tokens are read to follow the names of one script, counting repeats. When that is
 // not enough the finding is kept.
 const cargoWork = 2 << 20
 
+// cargoTextLimit is the longest script that is read. In a longer one, naming the path is enough.
+const cargoTextLimit = 1 << 20
+
 // cargoConfigWritten reports whether Rust source uses the path of a cargo config for more than reading or
 // naming it.
-func cargoConfigWritten(src string) bool { return newRustReader().written(src) }
+func cargoConfigWritten(src string) bool {
+	if len(src) > cargoTextLimit {
+		return cargoPathRE.MatchString(src) || cargoFileRE.MatchString(src) && cargoHomeRE.MatchString(src)
+	}
+	return newRustReader().written(src)
+}
 
 func newRustReader() *rustReader {
 	return &rustReader{left: cargoWork, fns: map[string][]rustFn{}, other: map[string]bool{}, macros: map[string]bool{}, std: map[string]bool{},
@@ -150,12 +165,18 @@ func (r *rustReader) written(src string) bool {
 		return true // not Rust, or cut off
 	}
 	r.bound = make([]bool, len(r.toks))
+	r.writes = cargoWriteCallRE.MatchString(src)
 	r.declarations()
+	if r.opens && r.writes && seen&cargoConfig != 0 {
+		return true
+	}
 	r.bindings()
 	for i, t := range r.toks {
 		switch t.kind {
 		case 'i':
-			if name, ok := r.useOf(i); ok {
+			if r.bound[i] && r.other[t.text] {
+				r.uses[rustName{0, t.text}] = append(r.uses[rustName{0, t.text}], i)
+			} else if name, ok := r.useOf(i); ok {
 				r.uses[name] = append(r.uses[name], i)
 				if name.fn != 0 {
 					name.fn = 0
@@ -375,6 +396,8 @@ func (r *rustReader) declarations() {
 			r.lends = true
 		case (r.is(i, "const") || r.is(i, "static")) && r.kind(i+1) == 'i' && !r.is(i-1, "'"):
 			r.other[r.toks[i+1].text] = true
+		case r.is(i, "set_current_dir"), r.is(i, "include") && r.is(i+1, "!"), r.is(i, "macro_use") && !r.printMacros(i):
+			r.opens = true
 		case r.is(i, "macro_rules") && r.is(i+1, "!") && r.kind(i+3) == 'o':
 			r.macros[r.toks[i+2].text] = true
 		case (r.is(i, "mod") || r.is(i, "struct") || r.is(i, "enum") || r.is(i, "trait") || r.is(i, "type") || r.is(i, "crate")) && r.kind(i+1) == 'i':
@@ -417,6 +440,16 @@ func (r *rustReader) declarations() {
 			at = at[:len(at)-1]
 		}
 	}
+}
+
+// printMacros reports whether the macro_use at i is for a crate that only prints.
+func (r *rustReader) printMacros(i int) bool {
+	for ; i < len(r.toks) && !r.is(i, "mod") && !r.is(i, ";"); i++ {
+		if r.left--; r.is(i, "crate") {
+			return rustPrintCrates[r.text(i+1)]
+		}
+	}
+	return false
 }
 
 // afterTypes returns the index after <...> at i, or i.
@@ -730,10 +763,16 @@ func (r *rustReader) segment(i int) int {
 // follow finds out where the value at token i goes. It ends when the value is only read or printed, or
 // when a name holds it whose uses are followed in turn. Everything else loses the value.
 func (r *rustReader) follow(i int) {
+	b, fn := r.bits(i), r.toks[i].fn
 	if r.bound[i] || r.is(i-1, "fn") {
+		if r.kind(i) == 'i' && r.other[r.toks[i].text] {
+			b = r.held[rustName{0, r.toks[i].text}] // a constant
+		}
+		if r.writes && r.bound[i] {
+			r.lose(fn, b) // a pattern that a value is compared with
+		}
 		return
 	}
-	b, fn := r.bits(i), r.toks[i].fn
 	if b == 0 {
 		return
 	}
@@ -800,7 +839,7 @@ func (r *rustReader) after(s, e int, b byte) (int, int, byte, bool) {
 				return -1, e, b, false
 			}
 			if rustAddMethods[name] || rustAskMethods[name] {
-				return s, e, b, true
+				return r.asked(name, s, e, b)
 			}
 			if !rustPassMethods[name] {
 				return -1, e, b, false
@@ -814,12 +853,21 @@ func (r *rustReader) after(s, e int, b byte) (int, int, byte, bool) {
 		case r.is(e, "as"):
 			e = r.segment(e)
 		case r.is(e, "=="), r.is(e, "!="), r.is(e, "<"), r.is(e, ">"), r.is(e, "<="), r.is(e, ">="):
-			return s, e, b, true
+			return r.asked("eq", s, e, b)
 		default:
 			return s, e, b, false
 		}
 	}
 	return -1, e, b, false
+}
+
+// asked ends the way of a value that a question is asked about. In a script that writes files, a compared
+// value is not followed further and counts as written.
+func (r *rustReader) asked(name string, s, e int, b byte) (int, int, byte, bool) {
+	if r.writes && rustCompares[name] {
+		return -1, e, b, false
+	}
+	return s, e, b, true
 }
 
 // callsWith gives a value to the closure or the function in the brackets at open.
@@ -897,7 +945,7 @@ func (r *rustReader) around(s, e int, b byte) (int, int, byte, bool) {
 	case r.is(l, "mut"):
 		return lost, e, b, false // a reference that can be written through
 	case r.is(l, "=="), r.is(l, "!="):
-		return s, e, b, true
+		return r.asked("eq", s, e, b)
 	case r.is(l, "+"):
 		for s = l; s-1 > p && !r.is(s-1, ",") && !r.is(s-1, ";") && !r.is(s-1, "=") && !r.is(s-1, "=>") && !r.is(s-1, "return") && !r.is(s-1, "}") && r.text(s-1) != "|"; s-- {
 			if r.left--; r.kind(s-1) == 'c' {
@@ -1007,6 +1055,18 @@ func (r *rustReader) result(f int, b byte) {
 	r.hold(0, r.names[f], b)
 }
 
+// commas counts the commas between the bracket at p and the token s inside it.
+func (r *rustReader) commas(p, s int) (n int) {
+	for i := p + 1; i < s; i++ {
+		if r.left--; r.toks[i].kind == 'o' {
+			i = r.toks[i].match
+		} else if r.is(i, ",") {
+			n++
+		}
+	}
+	return n
+}
+
 // inMacro follows a value among the arguments of the macro whose bracket is at p.
 func (r *rustReader) inMacro(s, e, p int, b byte) (int, int, byte, bool) {
 	name, end := r.text(p-2), r.toks[p].match+1
@@ -1014,7 +1074,10 @@ func (r *rustReader) inMacro(s, e, p int, b byte) (int, int, byte, bool) {
 	case r.macros[name]:
 		return -1, e, b, false
 	case rustPrintMacros[name]:
-		return s, e, b, true
+		if strings.Contains(name, "assert") && r.commas(p, s) > 1 {
+			return s, e, b, true // the message
+		}
+		return r.asked(name, s, e, b)
 	case rustPassMacros[name]:
 		return r.pathStart(p - 2), end, whole(b | r.bitsIn(p, end)), false
 	}
@@ -1113,7 +1176,7 @@ func (r *rustReader) argument(s, e, p int, b byte) (int, int, byte, bool) {
 	case (name == "ok_or" || name == "ok_or_else" || name == "map_err") && r.is(end, "?") && r.returned(r.toks[p].parent, b):
 		return s, e, b, true // the error leaves the function
 	case rustAskArgs[name]:
-		return s, e, b, true
+		return r.asked(name, s, e, b)
 	case rustAddMethods[name]:
 		done := recv == last-2 && r.put(recv, r.toks[s].fn, b)
 		if !done {
@@ -1151,7 +1214,7 @@ func skipRustLiteral(s string, i int) int {
 		}
 		return len(s)
 	case 'r':
-		if i > 0 && isWordChar(s[i-1]) && s[i-1] != 'b' {
+		if i > 0 && isWordChar(s[i-1]) && s[i-1] != 'b' && s[i-1] != 'c' {
 			return i
 		}
 		j := i + 1
