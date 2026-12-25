@@ -20,7 +20,7 @@ var (
 
 	diffChecksumRE = regexp.MustCompile(`(?m)^(md5|sha1|sha224|sha256|sha384|sha512|b2)sums(_[a-z0-9_]+)?=`)
 	diffSourceRE   = regexp.MustCompile(`(?m)^source(_[a-z0-9_]+)?\s*=\s*\(([^)]*)\)`)
-	urlDomainRE    = regexp.MustCompile(`https?://([^/\s'"]+)`)
+	urlDomainRE    = regexp.MustCompile(`https?://([^/\s'";|&,]+)`)
 )
 
 func analyzeGitHistory(ctx *PackageContext) []Finding {
@@ -183,13 +183,28 @@ func extractSourceDomains(content string) map[string]bool {
 	for _, cap := range diffSourceRE.FindAllStringSubmatch(content, -1) {
 		arrayContent := cap[2]
 		for _, um := range urlDomainRE.FindAllStringSubmatch(arrayContent, -1) {
-			d := strings.ToLower(um[1])
-			if !strings.Contains(d, "$") {
+			if d := literalDomain(strings.ToLower(um[1])); d != "" {
 				domains[d] = true
 			}
 		}
 	}
 	return domains
+}
+
+// literalDomain returns the domain that d names, or "" when a variable is part of the name. A
+// variable after a whole dotted name (`name.example$path`) leaves that name.
+func literalDomain(d string) string {
+	i := strings.IndexByte(d, '$')
+	if i < 0 {
+		return d
+	}
+	name := strings.TrimSuffix(d[:i], ":")
+	// A dot after the variable means the name goes on, or that all of this was a user name.
+	if strings.Contains(d[i:], ".") || !strings.Contains(name, ".") ||
+		strings.HasSuffix(name, ".") || strings.HasSuffix(name, "-") {
+		return ""
+	}
+	return name
 }
 
 // hostingServices maps the hosts of one code-hosting or package service to one site. A source

@@ -25,7 +25,8 @@ import (
 //
 // CWE-1007: Insufficient Visual Distinction of Homoglyphs Presented to User.
 
-var urlHostRE = regexp.MustCompile("(?i)\\b(?:https?|ftp|git)://([^/\\s\"'`):]+)")
+// A shell or list separator ends the authority: what follows it is not part of the host.
+var urlHostRE = regexp.MustCompile("(?i)\\b(?:https?|ftp|git)://([^/\\s\"'`):;|&<>]+)")
 
 // letterScript names the Unicode script of a letter rune (for the mixed-script
 // check), or "" for non-letters (digits, hyphen, dot — which carry no script).
