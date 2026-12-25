@@ -126,10 +126,10 @@ and gated via `config.EcosystemConfig.Enabled`.
    - **A hook that installs another package asks for review** (`detect/hook_installs.go`).
      `HOOK-INSTALLS-PACKAGE` is a trigger: it neither publishes nor blocks. `NeedsReview` returns it, so a
      scanner can hold the package for a person.
-   - **A cargo config finding is dropped only when every use of the path is harmless**
-     (`detect/cargo_config.go`): a comment, a printed text, a read, a question such as `exists()`, or a
-     `rerun-if-changed` line. The path is followed through names, functions and lists. A use that is not
-     understood keeps the finding.
+   - **A cargo config that a build script writes is evidence** (`detect/cargo_write.go`): the path that a
+     writing call is given is put together from the source. When no such call is found and a use of the path is
+     not known to be harmless, `CARGO-CONFIG-USE` asks for review (`detect/cargo_config.go`). Harmless are a
+     comment, a printed text, a read, a question such as `exists()`, and a `rerun-if-changed` line.
    - **Exceptions read untrusted text, so they are bounded.** An exception reads the text a fixed number
      of times, and one that cannot finish keeps the finding. `detect/rule_limits_test.go` holds the cases that
      each exception must keep, and the time limits.

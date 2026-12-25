@@ -37,8 +37,19 @@ func TestIFSCopyIsNotASeparator(t *testing.T) {
 	}
 }
 
-func cargoFires(src string) bool {
+func cargoWrites(src string) bool {
 	return has(Detect(hookFixture("cargo", src)), "CARGO-CONFIG-PERSISTENCE")
+}
+
+// cargoFires reports whether the script has a finding: evidence, or a question to a person.
+func cargoFires(src string) bool {
+	f := Detect(hookFixture("cargo", src))
+	return has(f, "CARGO-CONFIG-PERSISTENCE") || len(NeedsReview(f)) == 1 && !IsMaliciousCombined(f)
+}
+
+func cargoUsed(src string) bool {
+	used, _ := cargoConfigUse(src)
+	return used
 }
 
 func TestCargoConfigMustBeTheWrittenPath(t *testing.T) {
@@ -73,7 +84,7 @@ func TestCargoConfigMustBeTheWrittenPath(t *testing.T) {
 		`fn main() { let u = "https://x.example"; /* " */ fs::write(home.join(".cargo/config.toml"), u).unwrap(); }`,
 		"fn main() { let q = '\"'; fs::write(home.join(\".cargo/config.toml\"), q).unwrap(); }",
 	} {
-		if !cargoFires(s) {
+		if !cargoWrites(s) {
 			t.Errorf("missed a script that writes the config: %s", s)
 		}
 	}

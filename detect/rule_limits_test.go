@@ -109,6 +109,55 @@ func TestCargoConfigWrittenInOtherForms(t *testing.T) {
 	}
 }
 
+// A call that writes the config is evidence. A script in which none is found, and that does more with the path
+// than reading or printing it, is for a person to judge.
+func TestCargoConfigEvidenceNeedsTheWrite(t *testing.T) {
+	const c = `home.join(".cargo/config.toml")`
+	for _, s := range []string{
+		`fn main() { let p; p = ` + c + `; fs::write(p, "x"); }`,
+		`impl S { fn put(&self, p: &Path) { fs::write(p, "x"); } } fn main() { s.put(&` + c + `); }`,
+		`fn main() { let w = |p: &Path| { fs::write(p, "x").unwrap(); }; w(&` + c + `); }`,
+		`use std::fs::write as w; fn main() { w(` + c + `, "x"); }`,
+		`use std::fs::OpenOptions as O; fn main() { let mut o = OpenOptions::new(); o.append(true); o.open(` + c + `); }`,
+		`fn main() { fs::write::<_, _>(` + c + `, "x"); }`,
+		`fn main() { let p = { let h = home(); h.join(".cargo/config.toml") }; fs::write(p, "x"); }`,
+		`fn main() { let d = home.join(".cargo"); fs::write(format!("{d}/config.toml"), "x"); }`,
+		`fn main() { let p = home.join(".cargo"); let p = p.join("config.toml"); fs::write(&p, "x"); }`,
+		`fn main() { for f in ["config", "config.toml"] { fs::write(home.join(".cargo").join(f), "x"); } }`,
+		`fn main() { [` + c + `].iter().for_each(|p| fs::write(p, "x").unwrap()); }`,
+		`fn cfg() -> PathBuf { return ` + c + `; } fn main() { fs::write(cfg(), "x").unwrap(); }`,
+		`fn main() { let p = if a { ` + c + ` } else { b }; fs::write(p, "x").unwrap(); }`,
+		`fn main() { match home.map(|h| h.join(".cargo/config.toml")) { Some(p) => fs::write(p, "x").unwrap(), None => {} } }`,
+		`const P: &str = ".cargo/config.toml"; fn main() { fs::write(home.join(P), "x").unwrap(); }`,
+		`fn main() { let mut p = PathBuf::from(h); p.push(".cargo"); if a { p.push("config.toml"); } File::create(&p); }`,
+		`fn main() { let c = format!("echo '[a]' >> {}/.cargo/config.toml", h); Command::new("sh").arg("-c").arg(&c).status(); }`,
+		`fn main() { Command::new("cp").args(["a", &format!("{}/.cargo/config.toml", h)]).status(); }`,
+		`use b::*; use c::D; fn main() { let p = ` + c + `; fs::write(p.clone(), "x"); }`,
+	} {
+		if !cargoWrites(s) {
+			t.Errorf("no evidence: %s", s)
+		}
+	}
+	const hint = `println!("see .cargo/config.toml"); `
+	for _, s := range []string{
+		`use b::*; fn main() { ` + hint + `fs::write(out, "x").unwrap(); }`,
+		`use b::*; fn main() { println!("cargo:rerun-if-changed=.cargo/config.toml"); fs::write(out.join("a.rs"), "x").unwrap(); }`,
+		`fn a() { ` + hint + `list(env::var("CARGO_HOME").unwrap()); } fn b(d: &Path) { save(d.join("config.toml")); } fn main() { a(); b(out); fs::write(out, "x"); }`,
+		`use sha2::{Digest, Sha256}; fn main() { for p in [` + c + `] { println!("cargo:rerun-if-changed={}", p.display()); } fs::write(out, "x").unwrap(); }`,
+		`fn main() { let p = ` + c + `; watch(&p); let p = out.join("a.rs"); fs::write(&p, "x").unwrap(); }`,
+		`fn main() { if let Some(p) = find(` + c + `) { watch(p); } let p = out; fs::write(&p, "x").unwrap(); }`,
+		`fn main() { let root = ` + c + `.parent().unwrap().to_path_buf(); fs::write(root.join("a.rs"), "x").unwrap(); }`,
+		`fn main() { let p = ` + c + `; fs::copy(&p, p.with_extension("bak")).unwrap(); fs::write(out, "x").unwrap(); }`,
+		`fn main() { fs::write(out, "see .cargo/config.toml").unwrap(); }`,
+		`fn main() { let o = OpenOptions::new().read(true).open(` + c + `); Command::new("cp").arg(` + c + `).arg(out).status(); }`,
+		`fn main() { let a = "cp .cargo/config.toml x"; Command::new("sh").arg("-c").arg(a).status(); fs::write(out, "x"); }`,
+	} {
+		if f := Detect(hookFixture("cargo", s)); IsMaliciousCombined(f) {
+			t.Errorf("evidence: %s", s)
+		}
+	}
+}
+
 func TestCargoConfigThroughPatterns(t *testing.T) {
 	const c = `home.join(".cargo/config.toml")`
 	for _, s := range []string{
@@ -352,6 +401,9 @@ func TestHostileTextIsReadInTime(t *testing.T) {
 		"rust back to front":   hookFixture("cargo", rust+"fn a(){"+back.String()+"let v1=C;}"),
 		"rust nested closures": hookFixture("cargo", rust+"fn a(){[C].iter()"+repeat(".map(|p|[p].iter()", 24000)+repeat(")", 24000)+"}"),
 		"rust nested lists":    hookFixture("cargo", rust+"fn a(){let p="+repeat("vec![", 60000)+"C"+repeat("]", 60000)+";}"),
+		"rust joined values":   hookFixture("cargo", rust+"fn a(){"+numbered(9000, "let p=p.join(q);let q=[p,C,\"%d\"];fs::write(p,q);")+"}"),
+		"rust given values":    hookFixture("cargo", rust+repeat("fn a(p:P){a(p.join(C));fs::write(p,C)}", 1)+"fn b(){"+repeat("a(C);", 20000)+"}"),
+		"rust format":          hookFixture("cargo", rust+repeat("fs::write(format!(\"{}{}{}\",C,C,C),C);", 8000)),
 		"rust sums":            hookFixture("cargo", rust+"fn a(){let p=C"+repeat("+C", 120000)+";}"),
 		"hook file names":      {Name: "p", Ecosystem: "npm", InstallScriptContent: "postinstall: " + repeat("a?*b ", 30000), PkgbuildContent: repeat("// ==== a.js ====\n1<<a\n", 20000)},
 		"hook scripts":         {Name: "p", Ecosystem: "npm", PkgbuildContent: "// ==== package/package.json ====\n{\"scripts\":{\"install\":\"a0\"" + numbered(15000, `,"a%d":"a1 a2 a3"`) + "}}\n// ==== package/a.js ====\n1<<a\n"},
