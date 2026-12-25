@@ -96,6 +96,11 @@ func TestCargoConfigWrittenInOtherForms(t *testing.T) {
 		`use b::W; fn main() { ` + c + `.exists(); fs::write(out, "x").unwrap(); }`,
 		`use b::prelude::*; fn main() { ` + c + `.exists(); fs::write(out, "x").unwrap(); }`,
 		`mod log; use log::W; fn main() { ` + c + `.exists(); fs::write(out, "x").unwrap(); }`,
+		`use b::*; fn main() { warn!(".cargo/config.toml"); fs::write(out, "x").unwrap(); }`,
+		`mod h; use h::*; fn main() { println!("{}", ` + c + `.display()); fs::write(out, "x").unwrap(); }`,
+		`fn list() -> Vec<PathBuf> { all(fs::read_dir(home().join(".cargo"))) } fn main() { println!("see .cargo/config.toml"); for p in list() { if p.ends_with("config.toml") { fs::write(&p, "x").unwrap(); } } }`,
+		`fn list(d: &Path) -> Vec<PathBuf> { fs::read_dir(d).unwrap().map(|e| e.unwrap().path()).collect() } fn main() { println!("see .cargo/config.toml"); for p in list(&home.join(".cargo")) { if p.ends_with("config.toml") { fs::write(&p, "x").unwrap(); } } }`,
+		`fn at(p: &Path) -> bool { p.ends_with(".cargo") } fn main() { println!("see .cargo/config.toml"); for p in walk(h) { if at(p.parent().unwrap()) && p.ends_with("config.toml") { fs::write(&p, "x").unwrap(); } } }`,
 		`fn main() { let mut o = OpenOptions::new(); ` + strings.Repeat("o.append(true); ", 60) + `o.open(` + c + `).unwrap(); }`,
 	} {
 		if !cargoFires(s) {
@@ -140,6 +145,10 @@ func TestCargoConfigThroughPatterns(t *testing.T) {
 		`mod h; use h::W; fn main() { if ` + c + `.exists() { println!("a"); } }`,
 		`mod h; use h::W; fn main() { println!("see .cargo/config.toml"); let s = fs::read_to_string(` + c + `); fs::write(out, "x").unwrap(); }`,
 		`mod d { use super::*; } fn main() { if ` + c + `.exists() { println!("a"); } fs::write(out, "x").unwrap(); }`,
+		`use anyhow::*; use std::io::*; fn main() { println!("see .cargo/config.toml"); fs::write(out, "x").unwrap(); }`,
+		`use b::*; fn main() { println!("see .cargo/config.toml"); }`,
+		`fn list(d: &Path) -> Vec<PathBuf> { fs::read_dir(d).unwrap().map(|e| e.unwrap().path()).collect() } fn main() { println!("see .cargo/config.toml"); for p in list(out) { if p.ends_with("config.toml") { fs::write(&p, "x").unwrap(); } } }`,
+		`fn list(d: &Path) -> Vec<PathBuf> { fs::read_dir(d).unwrap().map(|e| e.unwrap().path()).collect() } fn main() { println!("see .cargo/config.toml"); for p in list(&home.join(".cargo")) { println!("{}", p.display()); } fs::write(out, "x").unwrap(); }`,
 		`fn run() -> Result<(), String> { return Err(format!("set it in .cargo/config.toml, not in {}", out)); } fn main() { if let Err(e) = run() { panic!("{e}"); } fs::write(out, "x").unwrap(); }`,
 		`use anyhow::{bail, Result}; fn main() -> Result<()> { if a { bail!("see .cargo/config.toml"); } fs::write(out, "x")?; Ok(()) }`,
 		`mod format; use format::A; fn main() -> io::Result<()> { let p = find().ok_or_else(|| { io::Error::new(NotFound, format!("set {} in .cargo/config.toml", a)) })?; fs::write(p, "x") }`,

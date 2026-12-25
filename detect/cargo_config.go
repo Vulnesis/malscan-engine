@@ -121,6 +121,8 @@ type rustReader struct {
 	writes bool // the script has a call that writes a file
 	opens  bool // other files, or another current folder, take part in the script
 	traits bool // types or traits of other files or crates are imported
+	globs  bool // all names of another file or crate are imported
+	joins  bool // what is lost in one function counts with what is lost in another
 }
 
 // cargoWork is how many tokens are read to follow the names of one script, counting repeats. When that is
@@ -167,8 +169,9 @@ func (r *rustReader) written(src string) bool {
 		return true // not Rust, or cut off
 	}
 	r.bound = make([]bool, len(r.toks))
-	r.traits = r.importsTypes()
+	r.importsTypes()
 	r.writes = cargoWriteCallRE.MatchString(src)
+	r.joins = r.writes && seen&cargoConfig != 0
 	r.declarations()
 	if r.opens && r.writes && seen&cargoConfig != 0 {
 		return true
@@ -445,9 +448,9 @@ func (r *rustReader) declarations() {
 	}
 }
 
-// importsTypes reports whether a use line takes a name with a capital letter, or all names, from another file
-// or from a crate that is not known.
-func (r *rustReader) importsTypes() bool {
+// importsTypes finds the use lines that take a name with a capital letter, or all names, from another file or
+// from a crate that is not known.
+func (r *rustReader) importsTypes() {
 	known := wordSet(`std core alloc fs_err`)
 	for name := range rustPrintCrates {
 		known[name] = true
@@ -473,12 +476,13 @@ func (r *rustReader) importsTypes() bool {
 			case root == "" && t.kind == 'i' && t.text != "self" && t.text != "super" && t.text != "crate":
 				root = t.text
 			case root == "" || known[root]:
-			case t.kind == 'p' && t.text == "*", t.kind == 'i' && unicode.IsUpper([]rune(t.text)[0]):
-				return true
+			case t.kind == 'p' && t.text == "*":
+				r.traits, r.globs = true, true
+			case t.kind == 'i' && unicode.IsUpper([]rune(t.text)[0]):
+				r.traits = true
 			}
 		}
 	}
-	return false
 }
 
 // printMacros reports whether the macro_use at i is for a crate that only prints.
@@ -610,6 +614,9 @@ func (r *rustReader) holdAll(fn int, from, to int, b byte) {
 
 // lose records a value that goes where it is not followed.
 func (r *rustReader) lose(fn int, b byte) {
+	if r.joins {
+		fn = 0
+	}
 	r.lost[fn] = whole(r.lost[fn] | b)
 	r.kept = r.kept || r.lost[fn]&cargoConfig != 0
 }
@@ -1110,7 +1117,7 @@ func (r *rustReader) commas(p, s int) (n int) {
 func (r *rustReader) inMacro(s, e, p int, b byte) (int, int, byte, bool) {
 	name, end := r.text(p-2), r.toks[p].match+1
 	switch {
-	case r.macros[name]:
+	case r.macros[name], r.globs && r.writes:
 		return -1, e, b, false
 	case rustPrintMacros[name]:
 		if strings.Contains(name, "assert") && r.commas(p, s) > 1 {
