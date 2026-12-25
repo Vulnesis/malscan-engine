@@ -133,6 +133,9 @@ func TestCargoConfigEvidenceNeedsTheWrite(t *testing.T) {
 		`fn main() { let c = format!("echo '[a]' >> {}/.cargo/config.toml", h); Command::new("sh").arg("-c").arg(&c).status(); }`,
 		`fn main() { Command::new("cp").args(["a", &format!("{}/.cargo/config.toml", h)]).status(); }`,
 		`use b::*; use c::D; fn main() { let p = ` + c + `; fs::write(p.clone(), "x"); }`,
+		`#[cfg(test)] mod tests { fn a() {} } fn main() { fs::write(` + c + `, "x"); }`,
+		`#[cfg(any(test, unix))] mod real { pub fn a() { fs::write(` + c + `, "x"); } } fn main() { real::a(); }`,
+		`#[cfg(not(test))] mod real { pub fn a() { fs::write(` + c + `, "x"); } } fn main() { real::a(); }`,
 	} {
 		if !cargoWrites(s) {
 			t.Errorf("no evidence: %s", s)
@@ -151,6 +154,8 @@ func TestCargoConfigEvidenceNeedsTheWrite(t *testing.T) {
 		`fn main() { fs::write(out, "see .cargo/config.toml").unwrap(); }`,
 		`fn main() { let o = OpenOptions::new().read(true).open(` + c + `); Command::new("cp").arg(` + c + `).arg(out).status(); }`,
 		`fn main() { let a = "cp .cargo/config.toml x"; Command::new("sh").arg("-c").arg(a).status(); fs::write(out, "x"); }`,
+		`fn main() { fs::write(out, "x"); } #[cfg(all(test, feature = "a"))] mod tests { #[test] fn a() { fs::write(` + c + `, "x"); } }`,
+		`fn main() { fs::write(out, "x"); } #[cfg(test)] mod tests { #[test] fn a() { fs::write(` + c + `, "x"); } }`,
 	} {
 		if f := Detect(hookFixture("cargo", s)); IsMaliciousCombined(f) {
 			t.Errorf("evidence: %s", s)

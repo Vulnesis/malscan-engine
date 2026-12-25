@@ -72,11 +72,30 @@ func (r *rustReader) writesCargoConfig() bool {
 		returns: map[int][]int{}, open: map[int]int{}, alias: map[string]string{}, known: map[rustRange][]string{}, busy: map[rustRange]bool{}}
 	w.collect()
 	for i := 0; i < len(r.toks) && r.left > 0; i++ {
-		if r.left--; r.kind(i) == 'i' && w.writesAt(i) {
+		r.left--
+		if end := w.testModule(i); end > i {
+			i = end
+		} else if r.kind(i) == 'i' && w.writesAt(i) {
 			return r.left > 0
 		}
 	}
 	return false
+}
+
+// testModule returns the end of the module that is marked #[cfg(test)] or #[cfg(all(test, ...))] at token i, or -1. Cargo does not
+// compile such a module into a build script, so a call in it is no evidence.
+func (w *rustWriter) testModule(i int) int {
+	if !w.is(i, "#") || !w.is(i+1, "[") || !w.is(i+2, "cfg") || !w.is(i+3, "(") {
+		return -1
+	}
+	if !(w.is(i+4, "test") && w.is(i+5, ")")) && !(w.is(i+4, "all") && w.is(i+5, "(") && w.is(i+6, "test") && w.is(i+7, ",") &&
+		w.toks[i+5].match+1 == w.toks[i+3].match) {
+		return -1
+	}
+	if i = w.toks[i+1].match + 1; !w.is(i, "mod") || !w.ident(i+1) || !w.is(i+2, "{") {
+		return -1
+	}
+	return w.toks[i+2].match
 }
 
 // blockEnd returns the end of the braces around token i.
