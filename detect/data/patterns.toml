@@ -2584,14 +2584,26 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-CARGO-BUILD-SHELL"
-file_exts = [".rs"]
+file_exts = ["build.rs"]
 ecosystems = ["cargo"]
-pattern = '(Command::new|process::Command)[^\n]{0,60}(sh|bash|cmd|powershell)'
-points = 50
-description = "build.rs invokes a shell at build time (download-and-execute vector)"
-weakness = true
-cwe = "CWE-78"
-cvss = "CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L"
+# Context: a shell with a fixed command does what the author wrote. The name must be the whole program:
+# `git rev-parse --short`, shasum and a variable called cmd are no shell.
+pattern = 'Command::new\s*\(\s*"(?:/(?:usr/)?bin/)?(?:sh|bash|dash|zsh|(?:cmd|powershell|pwsh)(?:\.exe)?)"\s*\)'
+points = 30
+noted = true
+description = "build.rs invokes a shell at build time"
+
+[[install_script_analysis]]
+id = "P-CARGO-BUILD-SHELL-BUILT"
+file_exts = ["build.rs"]
+ecosystems = ["cargo"]
+# The command given to that shell is built: a variable, a call, format!. A literal, String::from("..."), and a
+# constant in capitals are the author's own. Only options may stand in front of -c: `sh configure -c x` runs a
+# file. Context, not a weakness: no sample of its hits has been read.
+pattern = 'Command::new\s*\(\s*"(?:/(?:usr/)?bin/)?(?:sh|bash|dash|zsh|(?:cmd|powershell|pwsh)(?:\.exe)?)"\s*\)(?:\s*\.(?:current_dir|envs?|env_clear|env_remove|stdin|stdout|stderr)\s*\([\s\S]{0,120}?\))*\s*\.args?\s*\(\s*(?:&?\s*(?:vec!\s*)?\[)?\s*(?:"(?:-[\w-]+|[Bb]ypass|pipefail)"\s*(?:,|\)\s*\.args?\s*\()\s*){0,4}"(?:-[a-z]*c|/[cC]|-[Cc]ommand)"\s*(?:,|\)\s*\.arg\s*\()\s*&?\s*(?:format!|[a-z_][\w.:]*\s*[,)\]&(+])'
+points = 30
+noted = true
+description = "build.rs gives a shell a command that it builds"
 
 [[install_script_analysis]]
 id = "P-CARGO-BUILD-DOWNLOAD"
@@ -2648,11 +2660,11 @@ file_exts = [".go"]
 # Of the 572 audited lines on withdrawn Go mints, 152 were literal or argument-less calls
 # (`"dd if=/dev/zero ... echo hello"`, `exec.Command("bash", "-c")`).
 pattern = 'exec\.Command\(\s*"(/bin/)?(ba)?sh"\s*,\s*"-c"\s*,\s*(?:[^"\s)]|"[^"\n]*"\s*\+)'
-points = 55
-description = "exec.Command invoking a shell with -c (arbitrary command execution)"
-weakness = true
-cwe = "CWE-78"
-cvss = "CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L"
+# Context, not a weakness: editors, task runners and test tools do this for their user, and the line
+# does not show whose text the command is.
+points = 30
+noted = true
+description = "exec.Command gives a shell a command that it builds"
 
 [[pkgbuild_analysis]]
 id = "GO-SYSCALL-EXEC"
@@ -2745,11 +2757,10 @@ ecosystems = ["nuget"]
 [[install_script_analysis]]
 id = "P-NUGET-MSBUILD-INLINE-EXEC"
 pattern = '(?i)<usingtask[^>]*taskfactory\s*=\s*"(code|roslyncode)taskfactory"'
-points = 50
-description = "MSBuild inline-task code execution via CodeTaskFactory in NuGet .targets/.props"
-weakness = true
-cwe = "CWE-94"
-cvss = "CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L"
+# Context, not a weakness: an inline task is a feature of MSBuild, and its code is the author's own.
+points = 30
+noted = true
+description = "MSBuild inline task (CodeTaskFactory) in NuGet .targets/.props"
 
 [[pkgbuild_analysis]]
 id = "P-NUGET-PS-ENV-EXFIL"
@@ -2780,15 +2791,22 @@ file_exts = [".php", ".phtml", ".inc", ".module"]
 # assertSame are unaffected either way — a character follows "assert" before the
 # paren, so they never matched.
 pattern = '(^|[^A-Za-z0-9_>:$])assert\s*\(\s*\$'
-points = 45
-description = "PHP assert() on a variable used as a dynamic code-execution sink"
+# Context: whether the variable holds a string cannot be told from the line, and mostly it is a condition.
+points = 30
+noted = true
+description = "PHP assert() on a variable"
 override_gate = false
-# A weakness (CWE-95), not evidence: before PHP 8 assert($string) evaluated the string as code, which is a
-# real code-injection sink when the string is attacker-influenced, and a plain bug otherwise. 57 live
-# packagist advisories rested on this alone.
-weakness = true
-cwe = "CWE-95"
-cvss = "CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L"
+
+[[pkgbuild_analysis]]
+id = "PHP-ASSERT-STRING"
+file_exts = [".php", ".phtml", ".inc", ".module"]
+# Before PHP 8 assert() evaluated a string as code. The string, with a variable in it or joined to it, has to
+# be the whole first argument: `assert("$a/$b" === $c)` compares. '$x' in single quotes is a fixed text.
+# Context, not a weakness: no sample of its hits has been read.
+pattern = '''(?:^|[^A-Za-z0-9_>:$])assert\s*\(\s*(?:"(?:[^"\\$\n]|\\.|\$[^A-Za-z_{"\n])*\$[A-Za-z_{](?:[^"\\\n]|\\.)*"|(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')\s*\.\s*\$\w+(?:->\w+|\[[^\]\n]*\]|\([^()\n]*\))*|\$\w+(?:->\w+|\[[^\]\n]*\]|\([^()\n]*\))*\s*\.\s*(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'))(?:\s*\.\s*(?:(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|\$\w+(?:->\w+|\[[^\]\n]*\]|\([^()\n]*\))*|[\w\\]+\([^()\n]*\)))*\s*[,)]'''
+points = 30
+noted = true
+description = "PHP assert() on a string with a variable in it (evaluated as code before PHP 8)"
 
 [[pkgbuild_analysis]]
 id = "PHP-CREATE-FUNCTION"

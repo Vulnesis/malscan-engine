@@ -1,6 +1,9 @@
 package detect
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // P-PY-COMPILE-EXEC was an override_gate rule, so one `exec(compile(...))` minted a
 // malware advisory on its own. It is a dual-use capability: interpreters, plugin
@@ -32,16 +35,12 @@ var weaknessRules = []struct {
 	id, eco, section, line, cwe string
 }{
 	{"P-PY-COMPILE-EXEC", "pypi", "pkg", `exec(compile(src, mod.__file__, "exec"), mod.__dict__)`, "CWE-94"},
-	{"GO-EXEC-SHELL", "go", "pkg", `cmd := exec.Command("sh", "-c", script)`, "CWE-78"},
 	{"DART-PROCESS-SHELL", "pubdev", "pkg", `await Process.run("sh", ["-c", cmd]);`, "CWE-78"},
 	{"HEX-MIX-CODE-EVAL", "hex", "install", `Code.eval_string(contents)`, "CWE-95"},
 	{"P-NPM-HOOK-NODE-EVAL", "npm", "install", `node -e "require('./scripts/postinstall')"`, "CWE-95"},
 	{"R-ONLOAD-SYSTEM", "cran", "pkg", `.onLoad <- function(libname, pkgname) { system2("java", "-version") }`, "CWE-78"},
 	{"JL-BUILD-SHELL-INTERP", "julia", "install", "run(`sh -c \"make\"`)", "CWE-78"},
-	{"P-CARGO-BUILD-SHELL", "cargo", "install", `Command::new("sh").arg("-c").arg("make")`, "CWE-78"},
-	{"P-NUGET-MSBUILD-INLINE-EXEC", "nuget", "install", `<UsingTask TaskName="X" TaskFactory="CodeTaskFactory" AssemblyFile="a.dll"/>`, "CWE-94"},
 	{"PHP-CREATE-FUNCTION", "packagist", "pkg", "$f = create_function('', $code);", "CWE-95"},
-	{"PHP-ASSERT-VAR", "packagist", "pkg", "assert($code);", "CWE-95"},
 	{"P-CARGO-BUILD-DOWNLOAD", "cargo", "install", "let body = reqwest::blocking::get(url).unwrap();", "CWE-494"},
 }
 
@@ -257,6 +256,140 @@ func TestVendorInstallerPipeIsNotEvidence(t *testing.T) {
 		f := Detect(&PackageContext{Name: "p", Ecosystem: "pypi", PkgbuildContent: line, PkgbuildExecutes: true})
 		if !CombinedVerdict(f).Malicious {
 			t.Errorf("%q must still mint; findings=%v", line, ids(f))
+		}
+	}
+}
+
+// Lines that are ordinary code as often as a weakness: recorded, never reported.
+func TestOrdinaryCodeIsNoWeakness(t *testing.T) {
+	for _, c := range []struct{ id, eco, section, line string }{
+		{"GO-EXEC-SHELL", "go", "pkg", `cmd := exec.Command("sh", "-c", script)`},
+		{"P-NUGET-MSBUILD-INLINE-EXEC", "nuget", "install", `<UsingTask TaskName="X" TaskFactory="CodeTaskFactory" AssemblyFile="a.dll"/>`},
+		{"PHP-ASSERT-VAR", "packagist", "pkg", "assert($code);"},
+		{"PHP-ASSERT-STRING", "packagist", "pkg", `assert("$code > 0");`},
+		{"P-CARGO-BUILD-SHELL-BUILT", "cargo", "install", `Command::new("sh").arg("-c").arg(&script)`},
+		{"P-CARGO-BUILD-SHELL", "cargo", "install", `Command::new("sh").arg("-c").arg("make")`},
+		{"P-CARGO-BUILD-SHELL", "cargo", "install", `Command::new("/bin/bash").arg("build.sh")`},
+	} {
+		found := detectOne(c.eco, c.section, c.line)
+		if !has(found, c.id) {
+			t.Errorf("%s did not fire on %q: %v", c.id, c.line, ids(found))
+		}
+		if w := Weaknesses(found); len(w) > 0 || IsMalicious(found) {
+			t.Errorf("%q: more than context: %v", c.line, ids(found))
+		}
+	}
+}
+
+func TestCargoBuildShell(t *testing.T) {
+	const shell, built = "P-CARGO-BUILD-SHELL", "P-CARGO-BUILD-SHELL-BUILT"
+	for line, want := range map[string][2]bool{
+		`Command::new("sh").arg("-c").arg(&script)`:                                            {true, true},
+		`Command::new("bash").args(["-c", &format!("make {t}")])`:                              {true, true},
+		"std::process::Command::new(\"sh\")\n    .arg(\"-c\")\n    .arg(format!(\"x {}\", y))": {true, true},
+		"Command::new(\"cmd\").args(&[\n    \"/C\", cmd.as_str()])":                            {true, true},
+		`Command::new("sh").args(["-c", "make all"])`:                                          {true, false},
+		`Command::new("sh").arg("-c").arg(r"make all")`:                                        {true, false},
+		`Command::new("sh").arg("-c").arg(r#"make all"#)`:                                      {true, false},
+		`Command::new("sh").current_dir(d.join("x")).arg("-c").arg(&script)`:                   {true, true},
+		`Command::new("bash").args(["-ec", &script])`:                                          {true, true},
+		`Command::new("bash").arg("-e").arg("-c").arg(script)`:                                 {true, true},
+		`Command::new("powershell").args(["-ExecutionPolicy", "Bypass", "-Command", &script])`: {true, true},
+		`Command::new("sh").arg("-c").arg(String::from("make"))`:                               {true, false},
+		`Command::new("sh").arg("-c").arg(BUILD_COMMAND)`:                                      {true, false},
+		`Command::new("sh").arg("configure").arg("-c").arg(prefix)`:                            {true, false},
+		`Command::new("sh").args(["configure", "-c", prefix])`:                                 {true, false},
+		`Command::new("git").args(["rev-parse", "--short", "HEAD"])`:                           {},
+		`Command::new("shasum").arg(path)`:                                                     {},
+		`let mut cmd = Command::new(rustc); cmd.arg("-v")`:                                     {},
+		`Command::new("cmake").arg("-c").arg(&x)`:                                              {},
+	} {
+		found := detectOne("cargo", "install", line)
+		if got := [2]bool{has(found, shell), has(found, built)}; got != want {
+			t.Errorf("%q: shell and built command %v, want %v", line, got, want)
+		}
+	}
+}
+
+func TestPHPAssertString(t *testing.T) {
+	for line, want := range map[string]bool{
+		`assert("$x > 0");`:                           true,
+		`assert("is_int({$x})", "message");`:          true,
+		`assert('is_int(' . $x . ')');`:               true,
+		`assert($code . ' > 0');`:                     true,
+		`assert("{$x->name()} > 0", "m");`:            true,
+		`assert('f(' . $x->id . ', ' . f($y) . ')');`: true,
+		`assert("$a/$b" === $c);`:                     false,
+		`assert('a' . $x === $c);`:                    false,
+		`assert($x . 'a' == $c);`:                     false,
+		`assert("$a" . f($b) !== $c, "m");`:           false,
+		`assert("$a" ? $b : $c);`:                     false,
+		`assert('$x > 0');`:                           false,
+		`assert("\$x > 0");`:                          false,
+		`assert($x > 0, "bad value $x");`:             false,
+		`assert($x);`:                                 false,
+		`assert(true, "bad value $x");`:               false,
+		`$this->assert("$x");`:                        false,
+		`function assert($x, $text = "a") {`:          false,
+	} {
+		if got := has(detectOne("packagist", "pkg", line), "PHP-ASSERT-STRING"); got != want {
+			t.Errorf("%q: %v, want %v", line, got, want)
+		}
+	}
+	if !has(detectOne("packagist", "pkg", "assert($this->code);"), "PHP-ASSERT-VAR") {
+		t.Error("an arrow is no comparison")
+	}
+	for _, line := range []string{"assert($x > 0);", "assert($r->getStatusCode() === 204);", "assert($r->get($k) > 1);", "assert($x < $y);", "public static function assert($x)"} {
+		if has(detectOne("packagist", "pkg", line), "PHP-ASSERT-VAR") {
+			t.Errorf("fired on %q", line)
+		}
+	}
+}
+
+// In a test, a document or an example nobody runs the code: there a weakness rule is context.
+func TestWeaknessInTestsIsContext(t *testing.T) {
+	names := map[string]string{"pypi": "x.py", "pubdev": "x.dart", "hex": "mix.exs", "npm": "package.json",
+		"cran": "x.R", "julia": "build.jl", "packagist": "x.php", "cargo": "build.rs"}
+	for _, tc := range weaknessRules {
+		for dir, want := range map[string]Class{"src/": ClassWeakness, "tests/": ClassContext} {
+			if tc.section == "install" {
+				want = ClassWeakness // install code runs, whatever its folder is called
+			}
+			content := "// ==== " + dir + names[tc.eco] + " ====\n" + tc.line + "\n"
+			ctx := &PackageContext{Name: "pkg", Ecosystem: tc.eco}
+			if tc.section == "install" {
+				ctx.InstallScriptContent = content
+			} else {
+				ctx.PkgbuildContent = content
+			}
+			for _, f := range Detect(ctx) {
+				if strings.TrimPrefix(f.ID, "IS-") != tc.id {
+					continue
+				}
+				if f.Class != want || (f.CVSSVector != "") != (want == ClassWeakness) {
+					t.Errorf("%s in %s: %s %q, want %s", tc.id, dir, f.Class, f.CVSSVector, want)
+				}
+			}
+		}
+	}
+}
+
+// A rule is a weakness, noted context, or neither.
+func TestNotedRules(t *testing.T) {
+	for _, id := range []string{"GO-EXEC-SHELL", "P-CARGO-BUILD-SHELL", "P-CARGO-BUILD-SHELL-BUILT", "PHP-ASSERT-VAR", "PHP-ASSERT-STRING", "IS-P-NUGET-MSBUILD-INLINE-EXEC"} {
+		if _, _, weak := WeaknessRule(id); weak || !NotedRule(id) {
+			t.Errorf("%s: weakness %v, noted %v", id, weak, NotedRule(id))
+		}
+	}
+	if NotedRule("PHP-CREATE-FUNCTION") || NotedRule("NO-SUCH-RULE") {
+		t.Error("a weakness, or an unknown rule, is noted")
+	}
+	loadPatterns()
+	for _, ps := range patternsBySection {
+		for _, p := range ps {
+			if p.noted && p.weakness {
+				t.Errorf("%s is noted and a weakness", p.id)
+			}
 		}
 	}
 }

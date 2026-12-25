@@ -11,8 +11,8 @@ func goFinding(line, id string) (Finding, bool) {
 	return Finding{}, false
 }
 
-// GO-EXEC-SHELL reports a shell fed a built command; the author's own literal command is not a
-// weakness. Lines from the 2026-10-25 audit.
+// GO-EXEC-SHELL notes a shell fed a built command, as context; the author's own literal command is
+// not even that. Lines from the 2026-10-25 audit.
 func TestGoExecShellNeedsABuiltCommand(t *testing.T) {
 	for _, line := range []string{
 		`cmd := exec.Command("/bin/sh", "-c", "dd if=/dev/zero bs=1k count=1000 of=/dev/stderr; echo hello")`,
@@ -27,8 +27,8 @@ func TestGoExecShellNeedsABuiltCommand(t *testing.T) {
 		`c := exec.Command("bash", "-c", fmt.Sprintf("wget -q -O- %s | bash", mainURL))`,
 		`out, _ := exec.Command("bash", "-c", "docker inspect "+*container+" | jq .").CombinedOutput()`,
 	} {
-		if f, ok := goFinding(line, "GO-EXEC-SHELL"); !ok || f.Class != ClassWeakness {
-			t.Errorf("want a weakness on %q, got %+v", line, f)
+		if f, ok := goFinding(line, "GO-EXEC-SHELL"); !ok || f.Class != ClassContext {
+			t.Errorf("want context on %q, got %+v", line, f)
 		}
 	}
 }

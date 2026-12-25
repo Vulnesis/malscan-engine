@@ -59,9 +59,11 @@ type patternRule struct {
 	// publisher. It is mutually exclusive with override_gate (a rule cannot be both
 	// proof and not-proof); loadPatterns refuses a rule that sets both. CWE and
 	// CVSS are required: a weakness is only worth reporting if it can be scored.
-	Weakness bool   `toml:"weakness"`
-	CWE      string `toml:"cwe"`
-	CVSS     string `toml:"cvss"`
+	Weakness bool `toml:"weakness"`
+	// Noted marks a rule that is context only, and whose match a scan record still has to mention.
+	Noted bool   `toml:"noted"`
+	CWE   string `toml:"cwe"`
+	CVSS  string `toml:"cvss"`
 }
 
 // compiledPattern is a runtime-ready rule.
@@ -75,6 +77,7 @@ type compiledPattern struct {
 	hookOnlyEcos map[string]bool // non-empty narrows hookOnly to these ecosystems
 	pkgbuildOnly bool
 	weakness     bool
+	noted        bool
 	cwe          string
 	cvss         string
 	ecosystems   map[string]bool // empty = every ecosystem
@@ -148,7 +151,7 @@ func loadPatterns() {
 					id: r.ID, re: re, points: r.Points,
 					description: r.Description, overrideGate: r.OverrideGate,
 					hookOnly: r.HookOnly, hookOnlyEcos: ecoSet(r.HookOnlyEcosystems), pkgbuildOnly: r.PkgbuildOnly,
-					weakness: r.Weakness, cwe: r.CWE, cvss: r.CVSS,
+					weakness: r.Weakness, noted: r.Noted, cwe: r.CWE, cvss: r.CVSS,
 					ecosystems: ecos,
 					fileExts:   r.FileExts,
 					multiline:  strings.Contains(r.Pattern, `[\s\S]`),
@@ -176,6 +179,21 @@ func WeaknessRule(id string) (cwe, cvss string, ok bool) {
 		}
 	}
 	return "", "", false
+}
+
+// NotedRule reports whether id (with or without the "IS-" prefix) is a rule of context that a scan record
+// has to mention: a package in which it matches is not one in which nothing was found.
+func NotedRule(id string) bool {
+	loadPatterns()
+	base := strings.TrimPrefix(id, "IS-")
+	for _, ps := range patternsBySection {
+		for _, p := range ps {
+			if p.noted && p.id == base {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // SkippedPatterns returns the ids of any patterns.toml rules that failed RE2
@@ -272,8 +290,13 @@ func matchSectionView(content, execView string, files *fileIndex, section, categ
 				// The rule matches only data: a deny-list, a keyword list, test vectors.
 				class = ClassContext
 			}
+			if p.weakness {
+				// Decided by the rule, not by points or the hook surface: the capability is dual-use
+				// wherever it runs. Where it does not run it is context, as below.
+				class = ClassWeakness
+			}
 			report := content
-			if class == ClassEvidence && scope != content {
+			if class != ClassContext && scope != content {
 				if p.re.MatchString(scope) {
 					report = scope // name the line in a file that runs
 				} else {
@@ -298,10 +321,8 @@ func matchSectionView(content, execView string, files *fileIndex, section, categ
 				Description: p.description,
 				MatchedLine: line,
 			}
-			if p.weakness {
-				// A weakness is decided by the rule, not by points or the hook surface:
-				// the capability is dual-use wherever it appears.
-				f.Class, f.CWE, f.CVSSVector = ClassWeakness, p.cwe, p.cvss
+			if class == ClassWeakness {
+				f.CWE, f.CVSSVector = p.cwe, p.cvss
 			}
 			findings = append(findings, f)
 		}
@@ -399,7 +420,7 @@ func suppressLine(id, line, eco, pkg string) bool {
 	case "PHP-SHELL-EXEC-VAR":
 		return phpFunctionDeclRe.MatchString(line)
 	case "PHP-ASSERT-VAR":
-		return phpAssertBooleanRe.MatchString(line)
+		return phpAssertBooleanRe.MatchString(line) || phpAssertDeclRe.MatchString(line)
 	case "PHP-COMPOSER-PHP-EVAL":
 		return composerRunsFixedOnly(line)
 	case "G-DOWNLOAD-TFTP":
@@ -450,7 +471,10 @@ func suppressKnownConstantWallet(line string) bool {
 // A bare `assert($code)` with no operator still fires: that is the shape that could
 // carry a code string.
 var phpAssertBooleanRe = regexp.MustCompile(
-	`assert\s*\(\s*\$[^)]*?(instanceof|===|!==|==|!=|>=|<=|&&|\|\||->|::|\bis_[a-z_]+\s*\(|\bcount\s*\(|\bin_array\s*\()`)
+	`assert\s*\(\s*\$(?:[^()]|\([^()]*\))*?(instanceof|===|!==|==|!=|<|[^-]>|&&|\|\||::|\bis_[a-z_]+\s*\(|\bcount\s*\(|\bin_array\s*\()`)
+
+// phpAssertDeclRe matches the declaration of a function or method called assert.
+var phpAssertDeclRe = regexp.MustCompile(`\bfunction\s+&?\s*assert\s*\(`)
 
 // IsCommentLine reports whether a line is a comment — text the interpreter never
 // executes.
