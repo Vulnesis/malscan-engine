@@ -5,7 +5,9 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/vulnesis/malscan-engine/allow"
 	"github.com/vulnesis/malscan-engine/detect"
@@ -173,7 +175,8 @@ type lineMatch struct {
 }
 
 var (
-	urlRe    = regexp.MustCompile("(?i)\\bhttps?://[^\\s'\"`<>)\\]}\\\\]+")
+	// urlRe also reads the JSON-escaped form, `https:\/\/name\/path`.
+	urlRe    = regexp.MustCompile("(?i)\\bhttps?:(?://|\\\\/\\\\/)(?:[^\\s'\"`<>)\\]}\\\\]|\\\\/)+")
 	domainRe = regexp.MustCompile(`(?i)\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\b`)
 	ipv4Re   = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
 	ipv6Re   = regexp.MustCompile(`(?i)\b[0-9a-f:]{4,45}\b`)
@@ -201,27 +204,58 @@ func (m *Matcher) matchLine(s string, skipIPv4 bool) []lineMatch {
 
 	// URLs (and the domain inside them).
 	var urlSpans [][]int
-	for _, loc := range urlRe.FindAllStringIndex(s, -1) {
-		urlSpans = append(urlSpans, loc)
-		u := s[loc[0]:loc[1]]
+	lookupURL := func(u string, col int) {
 		if ind := m.set.LookupURL(u); ind != nil {
-			add(TypeURL, u, loc[0], ind)
+			add(TypeURL, u, col, ind)
 		}
-		if host := urlHost(u); host != "" {
-			if ind := m.set.LookupDomain(host); ind != nil {
-				col := loc[0]
-				if idx := strings.Index(strings.ToLower(u), strings.ToLower(host)); idx >= 0 {
-					col += idx
-				}
-				if mm := add(TypeDomain, host, col, ind); mm != nil {
-					mm.inURL = true
+	}
+	lookupHost := func(host string, col int) {
+		if ind := m.set.LookupDomain(host); ind != nil {
+			if mm := add(TypeDomain, host, col, ind); mm != nil {
+				mm.inURL = true
+			}
+		}
+	}
+	for _, loc := range urlRe.FindAllStringIndex(s, -1) {
+		whole, rawAt := unescapeSlashes(s[loc[0]:loc[1]], loc[0])
+		lookupURL(whole, loc[0])
+		if host := urlHost(whole); host != "" {
+			col := 0
+			if idx := strings.Index(strings.ToLower(whole), strings.ToLower(host)); idx >= 0 {
+				col = idx
+			}
+			lookupHost(host, rawAt(col))
+		}
+		for _, part := range urlParts(whole) {
+			u, at := whole[part[0]:part[1]], rawAt(part[0])
+			lookupURL(u, at)
+			for _, n := range urlCuts(u) {
+				lookupURL(u[:n], at)
+			}
+			spanEnd := rawAt(part[1])
+			if start, end, ok := hostSpan(u); ok {
+				lookupHost(u[start:end], rawAt(part[0]+start))
+				// What follows a separator is not part of this address: read it as bare text.
+				if end < len(u) && (u[end] >= utf8.RuneSelf || strings.IndexByte(";,|&", u[end]) >= 0) {
+					spanEnd = rawAt(part[0] + end)
 				}
 			}
+			// A shell or a list may end the word before the "@": read that side too.
+			if name, start, end := leadHost(u); end > start {
+				lookupHost(name, rawAt(part[0]+start))
+				lookupURL(u[:end], at)
+			}
+			if name, start, n := dottedHost(u); n > 0 {
+				lookupHost(name, rawAt(part[0]+start))
+				lookupURL(u[:start]+name+u[start+n:], at)
+			}
+			urlSpans = append(urlSpans, []int{at, spanEnd})
 		}
 	}
 
 	// Bare domains. One that lies inside a URL is that URL's host (handled above) or a path
 	// component such as `update.zip` in https://example.com/update.zip, which is a file name.
+	var code codeLine
 	for _, loc := range domainRe.FindAllStringIndex(s, -1) {
 		if insideSpan(urlSpans, loc[0]) || domainIsPathComponent(s, loc[0]) || domainHasNumericTail(s, loc[1]) {
 			continue
@@ -232,7 +266,7 @@ func (m *Matcher) matchLine(s string, skipIPv4 bool) []lineMatch {
 		}
 		if ind := m.set.LookupDomain(dom); ind != nil {
 			if mm := add(TypeDomain, dom, loc[0], ind); mm != nil {
-				mm.codeToken = looksLikeCodeToken(s, loc[0]) || continuesAsMemberChain(s, loc[1]) || macBundleName(s, loc[0], loc[1])
+				mm.codeToken = code.tokenAt(s, loc[0]) || continuesAsMemberChain(s, loc[1]) || macBundleName(s, loc[0], loc[1])
 			}
 		}
 	}
@@ -245,11 +279,18 @@ func (m *Matcher) matchLine(s string, skipIPv4 bool) []lineMatch {
 	// whole branch for generated/minified content (see suppressIPv4ForFile /
 	// isMinifiedLine) where IP-shaped numeric noise is pervasive.
 	if !skipIPv4 {
+		// The addresses come in order, so the last quote before each is carried along: looking
+		// back over the whole line for every one of them is quadratic.
+		lastQuote, scanned := -1, 0
 		for _, loc := range ipv4Re.FindAllStringIndex(s, -1) {
+			if i := strings.LastIndexAny(s[scanned:loc[0]], `"'`); i >= 0 {
+				lastQuote = scanned + i
+			}
+			scanned = loc[0]
 			// Reject only tokens that were never an address — a literal that a real
 			// C2 could not inhabit. Anything that COULD be a malicious endpoint
 			// (including IPv4-mapped IPv6 like ::ffff:1.2.3.4) is kept for matching.
-			if !IPv4IsAddress(s, loc[0], loc[1]) {
+			if !ipv4IsAddressAt(s, loc[0], loc[1], lastQuote) {
 				continue
 			}
 			ipStr := s[loc[0]:loc[1]]
@@ -329,7 +370,13 @@ func isASCIILetter(c byte) bool {
 // stand: not in a longer run of numbers, a version, a version constraint or SVG geometry. The
 // matcher and ioc.ExtractIOCs share it, so what no scan would match is not stored as an indicator.
 func IPv4IsAddress(line string, start, end int) bool {
-	return ipBoundaryOK(line, start, end) && !ipv4InSlashVersion(line, start) && !ipv4InSVGGeometry(line, start) &&
+	return ipv4IsAddressAt(line, start, end, strings.LastIndexAny(line[:start], `"'`))
+}
+
+// ipv4IsAddressAt is IPv4IsAddress for a caller that already knows where the last quote
+// before the candidate is (-1: none).
+func ipv4IsAddressAt(line string, start, end, lastQuote int) bool {
+	return ipBoundaryOK(line, start, end) && !ipv4InSlashVersion(line, start) && !svgGeometryOpensAt(line, lastQuote) &&
 		!ipv4InVersionConstraint(line, start) && !ipv4InVersionField(line, start)
 }
 
@@ -400,32 +447,25 @@ var svgGeometryAttrs = []string{
 // candidate; a real IP in any other attribute on the same element has the
 // attribute's closing quote in between and is therefore still matched.
 func ipv4InSVGGeometry(s string, start int) bool {
-	pre := s[:start]
-	open := -1 // end index of the nearest boundary-anchored geometry opener
-	for _, attr := range svgGeometryAttrs {
-		for from := 0; ; {
-			i := strings.Index(pre[from:], attr)
-			if i < 0 {
-				break
-			}
-			idx := from + i
-			from = idx + 1
-			// The attribute name must start at a separator, else this is the tail
-			// of a longer name (the "d=\"" inside onload="…", id="…", download="…").
-			if idx > 0 && pre[idx-1] != ' ' && pre[idx-1] != '\t' {
-				continue
-			}
-			if end := idx + len(attr); end > open {
-				open = end
-			}
-		}
-	}
-	if open < 0 {
+	return svgGeometryOpensAt(s, strings.LastIndexAny(s[:start], `"'`))
+}
+
+// svgGeometryOpensAt reports whether the quote at s[quote] opens a geometry value. Every
+// opener ends in a quote and no quote may stand between it and the candidate, so only the
+// last quote before the candidate can be one.
+func svgGeometryOpensAt(s string, quote int) bool {
+	if quote < 0 {
 		return false
 	}
-	// A quote between the opener and the candidate means that geometry value
-	// already closed — the candidate lives in some later, non-geometry context.
-	return !strings.ContainsAny(s[open:start], `"'`)
+	for _, attr := range svgGeometryAttrs {
+		idx := quote + 1 - len(attr)
+		// The attribute name must start at a separator, else this is the tail
+		// of a longer name (the "d=\"" inside onload="…", id="…", download="…").
+		if idx >= 0 && s[idx:quote+1] == attr && (idx == 0 || s[idx-1] == ' ' || s[idx-1] == '\t') {
+			return true
+		}
+	}
+	return false
 }
 
 // strictIPv4 reports whether ipStr is a canonical dotted-quad: exactly four
@@ -924,48 +964,58 @@ func domainHasNumericTail(s string, end int) bool {
 	return end+1 < len(s) && s[end] == '.' && s[end+1] >= '0' && s[end+1] <= '9'
 }
 
+// The spans are in order and do not overlap: a line can hold many of them.
 func insideSpan(spans [][]int, pos int) bool {
-	for _, sp := range spans {
-		if pos >= sp[0] && pos < sp[1] {
-			return true
-		}
-	}
-	return false
+	i := sort.Search(len(spans), func(i int) bool { return spans[i][1] > pos })
+	return i < len(spans) && pos >= spans[i][0]
 }
 
-// looksLikeCodeToken reports whether the bare domain at col is an unquoted identifier chain in a
+// codeLine carries what tokenAt has read of one line, so that each name on it costs only the
+// bytes since the one before. The zero value has read nothing.
+type codeLine struct {
+	read                bool
+	hasScheme, hasPunct bool
+	col, dq, sq, bq     int
+}
+
+// tokenAt reports whether the bare domain at col is an unquoted identifier chain in a
 // line of code: `const info = payload.info;`, `if (!x && payload.info == null)`. `info`, `server`
 // and `zip` are real top-level domains, so `payload.info` is also a host name; but a host a program
 // talks to is a string, a URL or a command argument, and an assignment, call or block around an
 // UNQUOTED dotted name is member access. Measured over the npm mints that still carried
 // IOC-STIX-MATCH on 2026-10-18: 8 of 10 were `payload.info`. Quoted names and any line with a URL
 // are never code tokens.
-func looksLikeCodeToken(s string, col int) bool {
-	if strings.Contains(s, "://") {
+// Calls for one line are made with col in increasing order.
+func (c *codeLine) tokenAt(s string, col int) bool {
+	if !c.read {
+		c.read = true
+		c.hasScheme = strings.Contains(s, "://")
+		c.hasPunct = strings.ContainsAny(s, "=(;{")
+	}
+	if c.hasScheme {
 		return false
 	}
 	// `HOST=evil.example` (no space) is a shell or env assignment of a value, not member access.
 	if col > 0 && s[col-1] == '=' {
 		return false
 	}
-	var dq, sq, bq int
-	for i := 0; i < col && i < len(s); i++ {
-		if i > 0 && s[i-1] == '\\' {
+	for ; c.col < col && c.col < len(s); c.col++ {
+		if c.col > 0 && s[c.col-1] == '\\' {
 			continue
 		}
-		switch s[i] {
+		switch s[c.col] {
 		case '"':
-			dq++
+			c.dq++
 		case '\'':
-			sq++
+			c.sq++
 		case '`':
-			bq++
+			c.bq++
 		}
 	}
-	if dq%2 == 1 || sq%2 == 1 || bq%2 == 1 {
+	if c.dq%2 == 1 || c.sq%2 == 1 || c.bq%2 == 1 {
 		return false
 	}
-	return strings.ContainsAny(s, "=(;{")
+	return c.hasPunct
 }
 
 func codeTokenClass(mm lineMatch) detect.Class {

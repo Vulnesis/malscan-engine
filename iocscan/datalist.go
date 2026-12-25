@@ -276,9 +276,13 @@ func dataHit(mm lineMatch, lists *dataLists, i int) bool {
 // does not qualify.
 var zoneRecordTailRe = regexp.MustCompile(`(?i)(?:\.\s+\d+\s+(?:IN\s+)?|\.\s+IN\s+|\s\d+\s+IN\s+)(?:A|AAAA)\s+$`)
 
+const zoneRecordTailLen = 256
+
 // ipInZoneRecord reports whether the address at s[start:] is the RDATA of a DNS A/AAAA record in
 // zone-file syntax: a root hints file, a dig answer, a dns.NewRR fixture. A record names what a
 // zone says a host resolves to; the package is not connecting there.
 func ipInZoneRecord(s string, start int) bool {
-	return zoneRecordTailRe.MatchString(s[:start])
+	// A record's name, TTL, class and type stand just before the address. Reading the whole
+	// line before each address is quadratic.
+	return zoneRecordTailRe.MatchString(s[max(0, start-zoneRecordTailLen):start])
 }
