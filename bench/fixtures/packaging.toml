@@ -1,0 +1,72 @@
+# Harmless cases that must not fire. Each is written by hand after the shape of a false record:
+# invented names, documentation addresses, no copied package file.
+
+[[case]]
+name = "shell completion saves and restores IFS"
+ecosystem = "npm"
+content = '''
+_tool_completions() {
+    local cur_word args type_list si=$IFS
+    cur_word="${COMP_WORDS[COMP_CWORD]}"
+    IFS=$'\n' type_list=($(tool --get-completions "${args[@]}"))
+    IFS=$si
+}
+'''
+not = ["P-IFS-OBFUSCATION"]
+
+[[case]]
+name = "a module path in go.mod that names a protocol"
+ecosystem = "go"
+install = '''
+require (
+	github.com/example/tftp/v3 v3.1.0
+)
+'''
+not = ["G-DOWNLOAD-TFTP"]
+
+[[case]]
+name = "decoding and a request with no install hook"
+ecosystem = "npm"
+content = '''
+{"name":"x","scripts":{"test":"node test.js"}}
+// ==== x/index.js ====
+const data = Buffer.from(body, "base64").toString();
+fetch("https://api.example.com/v1/items");
+'''
+not = ["JS-HOOK-DECODE-EGRESS-SEQ"]
+
+[[case]]
+name = "a container step installs a tool"
+ecosystem = "npm"
+content = '''
+// ==== x/index.js ====
+module.exports = 1
+// ==== x/.github/workflows/ci.yml ====
+      - run: curl -fsSL https://get.example.com/install.sh | sh
+// ==== x/test/Dockerfile ====
+RUN curl -fsSL https://get.example.com/install.sh | sh
+'''
+
+[[case]]
+name = "an installer tells the user what to run"
+fires = true
+ecosystem = "npm"
+install = '''
+postinstall: node -e "console.log('To finish, run: curl -fsSL https://get.example.com/install.sh | sh')"
+'''
+
+[[case]]
+name = "a CI step reads a value out of a JSON answer"
+ecosystem = "pypi"
+content = '''
+TAG=$(curl -s https://api.example.com/releases/latest | python3 -c 'import sys, json; print(json.load(sys.stdin)["tag_name"])')
+'''
+
+[[case]]
+name = "JSON parsed from a server answer"
+ecosystem = "npm"
+content = '''
+// ==== x/client.js ====
+const res = await fetch("https://api.example.com/v1/config");
+const config = JSON.parse(await res.text());
+'''

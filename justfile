@@ -101,3 +101,10 @@ install-hooks:
 
 # Full CI-style gate: format check, lint, and tests across Rust + Go
 check: fmt-check clippy test go-vet go-test
+
+# ── Test bench ──────────────────────────────────────────────────────────────
+
+# Harmless cases that must not fire; more checks with MALSCAN_BENCH_LISTS set
+[group('engine')]
+bench:
+    go test -count=1 -v ./bench/

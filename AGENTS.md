@@ -36,6 +36,7 @@ the surface, never the keyword alone.
 | `allow` | Single source of truth for benign indicators (reserved/placeholder IPs, example/docs/registry/CDN/standards domains). Consumed by `ioc` (producer), `iocscan` (matcher), and the `vdb-manager` STIX build, so every layer shares one conservative list and cannot drift. |
 | `config` | Per-ecosystem capability config: committed defaults (`config/defaults/*.json`, `//go:embed`) overlaid by optional host system overrides. Gates which detectors run, at runtime, no rebuild. |
 | `iocscan` | STIX 2.1 domain/IP/URL IOC matcher. Filesystem walk (`Scan`) or in-memory (`NewMatcher`/`MatchText`/`MatchBytes`) over cached public STIX feeds. The only network-touching package. |
+| `bench` | Test bench (`just bench`): harmless cases in `bench/fixtures/`, and checks against private lists read from `$MALSCAN_BENCH_LISTS` (skipped without it). |
 | `frontend/` (Rust) | egui config editor + `--write-defaults` generator for `config/defaults/*.json`. The catalog (`frontend/src/model.rs` `ECOSYSTEMS`/`CAPABILITIES`) is the source of truth the JSON is generated from. |
 
 **Scan flow:** a processor builds a `PackageContext` (maps the package's primary
@@ -365,6 +366,7 @@ HTTP handlers in a file where request values reach `exec.Command`).
 go build ./...        # or: just go-build
 go vet ./...          # or: just go-vet
 go test ./...         # or: just go-test
+just bench            # harmless cases; private lists if MALSCAN_BENCH_LISTS is set
 
 # Rust config frontend (from repo root; recipes cd into frontend/)
 just test             # cargo test
@@ -393,6 +395,9 @@ must be a **purely additive** change matching the catalog edit.
   retry; for an account session-limit, defer rather than hammer.
 - **Respect the invariants** in §3 and the constraints in §4. New rules must
   compile under RE2 and carry an intent qualification.
+  A new rule also declares `publish` (`data/patterns.toml`, or `goPublish` in
+  `detect/publish.go` for an id written in Go); use `held` unless review says otherwise. It
+  needs a test or a bench fixture that names it.
 
 ---
 

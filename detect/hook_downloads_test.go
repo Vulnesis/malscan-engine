@@ -12,6 +12,8 @@ func hookDownloads(body string) (runs, command bool) {
 	return has(fs, HookRunsDownloadID), has(fs, HookRemoteCommandID)
 }
 
+// The cases in this file cover JS-HOOK-RUNS-DOWNLOAD, JS-HOOK-REMOTE-COMMAND, HOOK-SENDS-ENVIRONMENT
+// and JS-HOOK-HIDDEN-PROGRAM.
 func TestHookRunsDownload(t *testing.T) {
 	const cp = "const { exec, execSync } = require('child_process');\nconst https = require('https');\n"
 	const u = "'https://example.test/a'"
