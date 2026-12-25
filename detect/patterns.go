@@ -503,7 +503,7 @@ var phpFunctionDeclRe = regexp.MustCompile(
 	`\bfunction\s+&?\s*(system|exec|shell_exec|passthru|proc_open|popen)\s*\(`)
 
 // rawIPURLRe extracts the address from a P-RAW-IP-URL match so it can be judged.
-var rawIPURLRe = regexp.MustCompile(`https?://(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})`)
+var rawIPURLRe = regexp.MustCompile(`(?i)https?://(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})`)
 
 // suppressNonRoutableIPURL drops a P-RAW-IP-URL hit whose address is not routable.
 //
@@ -521,17 +521,44 @@ func suppressNonRoutableIPURL(id, line string) bool {
 	if id != "P-RAW-IP-URL" || line == "" {
 		return false
 	}
-	m := rawIPURLRe.FindStringSubmatch(line)
-	if m == nil {
+	ms := rawIPURLRe.FindAllStringSubmatch(line, -1)
+	if len(ms) == 0 {
 		// The rule matched somewhere in the content but not in the line we chose to
 		// report; keep the finding rather than dropping it on a formatting detail.
 		return false
 	}
-	return allow.IP(m[1])
+	// Every address on the line: a local one first says nothing about the next.
+	for _, m := range ms {
+		if !allow.IP(m[1]) {
+			return false
+		}
+	}
+	return true
 }
 
-// pipeURLHostRe extracts the host of every http(s) URL on a line.
-var pipeURLHostRe = regexp.MustCompile("https?://([^/\\s\"'`\\\\)\\]},;|]+)")
+// pipeURLHostRe extracts the host of every http(s) URL on a line. A user name before "@" is
+// not the host, whatever it looks like.
+var pipeURLHostRe = regexp.MustCompile("(?i)https?://(?:[^/\\s\"'`\\\\?#;|]*@)?([^/\\s\"'`\\\\)\\]},;|?#]+)")
+
+// bareHostRE finds an address written without a scheme: a dotted name or an IPv4 address,
+// as a word of its own, with a port or a path after it.
+var bareHostRE = regexp.MustCompile("(?:^|[\\s;|&])[\"']?((?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}|(?:\\d{1,3}\\.){3}\\d{1,3})(?::\\d+/?|(?::\\$\\{?\\w+\\}?)?/)")
+
+// lineHosts returns the hosts of the addresses on line: those urlRe finds and those written
+// without a scheme. It returns none when urlRe finds nothing.
+func lineHosts(urlRe *regexp.Regexp, line string) []string {
+	var hosts []string
+	for _, m := range urlRe.FindAllStringSubmatch(line, -1) {
+		hosts = append(hosts, m[1])
+	}
+	if len(hosts) == 0 {
+		return nil
+	}
+	for _, m := range bareHostRE.FindAllStringSubmatch(line, -1) {
+		hosts = append(hosts, m[1])
+	}
+	return hosts
+}
 
 // suppressVendorInstaller drops a pipe-to-shell hit whose every URL is a vendor's own
 // documented install endpoint (or a reserved example host).
@@ -548,12 +575,12 @@ var pipeURLHostRe = regexp.MustCompile("https?://([^/\\s\"'`\\\\)\\]},;|]+)")
 // never suppressed. raw.githubusercontent.com is deliberately not an installer host —
 // 98 OpenSSF-confirmed packages stage their payload there (see allow/installer.go).
 func suppressVendorInstaller(line string) bool {
-	hosts := pipeURLHostRe.FindAllStringSubmatch(line, -1)
+	hosts := lineHosts(pipeURLHostRe, line)
 	if len(hosts) == 0 {
 		return false
 	}
-	for _, m := range hosts {
-		if !allow.InstallerHost(m[1]) {
+	for _, h := range hosts {
+		if !allow.InstallerHost(h) {
 			return false
 		}
 	}
