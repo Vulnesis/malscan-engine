@@ -272,8 +272,13 @@ func matchSectionView(content, execView string, files *fileIndex, section, categ
 				// The rule matches only data: a deny-list, a keyword list, test vectors.
 				class = ClassContext
 			}
+			if p.weakness {
+				// Decided by the rule, not by points or the hook surface: the capability is dual-use
+				// wherever it runs. Where it does not run it is context, as below.
+				class = ClassWeakness
+			}
 			report := content
-			if class == ClassEvidence && scope != content {
+			if class != ClassContext && scope != content {
 				if p.re.MatchString(scope) {
 					report = scope // name the line in a file that runs
 				} else {
@@ -298,10 +303,8 @@ func matchSectionView(content, execView string, files *fileIndex, section, categ
 				Description: p.description,
 				MatchedLine: line,
 			}
-			if p.weakness {
-				// A weakness is decided by the rule, not by points or the hook surface:
-				// the capability is dual-use wherever it appears.
-				f.Class, f.CWE, f.CVSSVector = ClassWeakness, p.cwe, p.cvss
+			if class == ClassWeakness {
+				f.CWE, f.CVSSVector = p.cwe, p.cvss
 			}
 			findings = append(findings, f)
 		}
@@ -450,7 +453,7 @@ func suppressKnownConstantWallet(line string) bool {
 // A bare `assert($code)` with no operator still fires: that is the shape that could
 // carry a code string.
 var phpAssertBooleanRe = regexp.MustCompile(
-	`assert\s*\(\s*\$[^)]*?(instanceof|===|!==|==|!=|[<>]|&&|\|\||::|\bis_[a-z_]+\s*\(|\bcount\s*\(|\bin_array\s*\()`)
+	`assert\s*\(\s*\$(?:[^()]|\([^()]*\))*?(instanceof|===|!==|==|!=|<|[^-]>|&&|\|\||::|\bis_[a-z_]+\s*\(|\bcount\s*\(|\bin_array\s*\()`)
 
 // phpAssertDeclRe matches the declaration of a function or method called assert.
 var phpAssertDeclRe = regexp.MustCompile(`\bfunction\s+&?\s*assert\s*\(`)
