@@ -60,6 +60,10 @@ type reader struct {
 	planned int
 	// faulted says the archive's own fault is already recorded.
 	faulted bool
+	// ownInstall says the npm package's own manifests leave no build for npm to add.
+	ownInstall bool
+	// listing is set while the names looked up are a list, not a command.
+	listing bool
 
 	ctx  context.Context
 	late bool // the time limit ended, and that is recorded

@@ -24,6 +24,7 @@ type npmManifest struct {
 	Browser json.RawMessage            `json:"browser"`
 	Bin     json.RawMessage            `json:"bin"`
 	Exports json.RawMessage            `json:"exports"`
+	GypFile *bool                      `json:"gypfile"`
 }
 
 // words splits a command line, or any text, into the words that could name a file.
@@ -65,29 +66,110 @@ var interpreters = map[string]bool{
 
 var commandEnd = strings.NewReplacer("&&", "\n", "||", "\n", ";", "\n")
 
-// command marks the files that a command line, run in dir, names. A file named beside an
+// tokens splits a command line as a shell does, so that a quoted or escaped space stays
+// inside its word.
+func tokens(line string) []string {
+	var out []string
+	var word strings.Builder
+	var quote rune
+	escaped := false
+	end := func() {
+		if word.Len() > 0 {
+			out = append(out, strings.ReplaceAll(word.String(), `\`, "/"))
+			word.Reset()
+		}
+	}
+	for _, c := range line {
+		switch {
+		case escaped:
+			escaped = false
+			// Before anything else a backslash is kept: it may separate folders.
+			if !strings.ContainsRune(" \t\"'\\", c) {
+				word.WriteByte('\\')
+			}
+			word.WriteRune(c)
+		case c == '\\' && quote != '\'':
+			escaped = true
+		case quote != 0 && c == quote:
+			quote = 0
+		case quote != 0:
+			word.WriteRune(c)
+		case c == '"' || c == '\'':
+			quote = c
+		case strings.ContainsRune(" \t\r\n;&|<>()", c):
+			end()
+		default:
+			word.WriteRune(c)
+		}
+	}
+	end()
+	return out
+}
+
+// maxCommandDirs is the most folders a command's words are looked up in.
+const maxCommandDirs = 8
+
+// command marks the files that a command line, run in dir, names. A name is looked up in dir,
+// in the package's root and in every folder the command changes to. A file named beside an
 // interpreter, or started by its path, is one that runs as code.
 func (r *reader) command(dir, cmd string) {
+	dirs := []string{dir}
+	if dir != "." {
+		dirs = append(dirs, ".")
+	}
+	here := dir
 	n := 0
+	look := func(w string, runs bool) {
+		if len(w) > maxWordBytes || strings.HasPrefix(w, "-") {
+			return
+		}
+		for _, p := range r.named(dirs, w, scriptExts) {
+			r.mark(p, GroupRun)
+			if runs && !r.listing {
+				for _, m := range r.byRel[p] {
+					m.exec = true
+				}
+			}
+		}
+	}
 	for _, line := range strings.Split(commandEnd.Replace(cmd), "\n") {
-		ws := words(line)
-		runs := slices.ContainsFunc(ws, func(w string) bool { return interpreters[path.Base(w)] || w == "." })
-		for i, w := range ws {
-			if n++; n%1024 == 0 && r.expired() {
-				return
-			}
-			if len(w) > maxWordBytes || strings.HasPrefix(w, "-") {
-				continue
-			}
-			for _, p := range r.named([]string{dir}, w, scriptExts) {
-				r.mark(p, GroupRun)
-				if runs || i == 0 && strings.HasPrefix(w, "./") {
-					for _, m := range r.byRel[p] {
-						m.exec = true
+		plain, quoted := words(line), tokens(line)
+		runs := slices.ContainsFunc(plain, func(w string) bool { return interpreters[path.Base(w)] || w == "." })
+		for i, w := range quoted {
+			if (w == "cd" || w == "pushd") && i+1 < len(quoted) && len(quoted[i+1]) <= maxLiteralBytes {
+				to := quoted[i+1]
+				here = path.Join(here, to)
+				for _, d := range []string{here, path.Join(dir, to)} {
+					if len(dirs) < maxCommandDirs && !slices.Contains(dirs, d) {
+						dirs = append(dirs, d)
 					}
 				}
 			}
 		}
+		for _, ws := range [][]string{plain, quoted} {
+			for i, w := range ws {
+				if n++; n%1024 == 0 && r.expired() {
+					return
+				}
+				look(w, runs || i == 0 && strings.HasPrefix(w, "./"))
+			}
+		}
+		// A quoted string inside another one is a name too.
+		literals([]byte(line), func(w string) { look(w, runs) })
+	}
+}
+
+// gypCommandRe is a command that a gyp file has run while npm builds the package.
+var gypCommandRe = regexp.MustCompile(`<!@?\(([^"\n]*)`)
+
+// gyp marks the files a gyp file names. It lists its sources as data; only its commands give a
+// file to an interpreter.
+func (r *reader) gyp(dir, text string) {
+	r.listing = true
+	r.command(dir, text)
+	r.listing = false
+	for _, m := range gypCommandRe.FindAllStringSubmatch(text, -1) {
+		r.command(dir, m[1])
 	}
 }
 
@@ -155,6 +237,9 @@ func (r *reader) packageJSON(m *member, text []byte) {
 		}
 	}
 	r.addHooks(dir, scripts)
+	if root {
+		r.ownInstall = r.ownInstall || hasInstallScript(scripts) || man.GypFile != nil && !*man.GypFile
+	}
 	if !root {
 		return
 	}
@@ -201,6 +286,11 @@ func jsonStrings(raw json.RawMessage, depth int) []string {
 	return out
 }
 
+// hasInstallScript reports whether scripts take the place of the build npm would do itself.
+func hasInstallScript(scripts map[string]string) bool {
+	return scripts["install"] != "" || scripts["preinstall"] != ""
+}
+
 // planNPM finds what runs at install and what an import loads.
 func (r *reader) planNPM() {
 	// The manifests first, then binding.gyp, which npm builds at install when there is no
@@ -214,16 +304,21 @@ func (r *reader) planNPM() {
 	}
 	r.mark("binding.gyp", GroupRun)
 	r.addHooks(".", r.opts.Scripts)
+	r.ownInstall = hasInstallScript(r.opts.Scripts)
 	r.follow(func(m *member, text []byte) {
 		switch base := strings.ToLower(path.Base(m.rel)); {
 		case base == "package.json":
 			r.packageJSON(m, text)
 		case strings.HasSuffix(base, ".gyp") || strings.HasSuffix(base, ".gypi"):
-			r.command(path.Dir(m.rel), string(text))
+			r.gyp(path.Dir(m.rel), string(text))
 		default:
 			r.localRefs(m, text)
 		}
 	})
+	// With a binding.gyp and no install script of its own, npm runs node-gyp at install.
+	if len(r.byRel["binding.gyp"]) > 0 && !r.ownInstall {
+		r.p.Hooks = append(r.p.Hooks, Hook{"install", "node-gyp rebuild"})
+	}
 	r.mark("index.js", GroupImport)
 }
 

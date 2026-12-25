@@ -41,7 +41,8 @@ func (p *Package) join(mark detect.Marker, want func(File) bool) string {
 // InstallText returns what an install runs, for PackageContext.InstallScriptContent.
 //
 // For npm: a "<hook>: <command>" line for each hook, then the files that run at install or
-// start, without JSON and gyp files, and without documentation that no interpreter is given. For PyPI: setup.py.
+// start, without JSON and gyp files, and without documentation and C or C++ sources
+// that no interpreter is given. For PyPI: setup.py.
 func (p *Package) InstallText() string {
 	if p.Registry == PyPI {
 		var b strings.Builder
@@ -64,7 +65,8 @@ func (p *Package) InstallText() string {
 		switch path.Ext(strings.ToLower(f.Path)) {
 		case ".json", ".gyp", ".gypi":
 			continue
-		case ".md", ".markdown", ".rst", ".adoc":
+		// Sources a gyp file lists are compiled, not run.
+		case ".md", ".markdown", ".rst", ".adoc", ".c", ".cc", ".cpp", ".cxx", ".h", ".hpp":
 			if !f.exec {
 				continue
 			}

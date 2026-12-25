@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -214,6 +215,66 @@ func TestGlobalHeaders(t *testing.T) {
 		p := read(t, gzipped(t, raw.Bytes()), Options{Registry: PyPI})
 		if p.Coverage.GlobalHeaders != 1 || p.Coverage.Complete != complete {
 			t.Errorf("%s: %+v", key, p.Coverage)
+		}
+	}
+}
+
+// Every way a hook command names a file gets that file read, as install code.
+func TestHookCommandNames(t *testing.T) {
+	for name, tc := range map[string]struct{ cmd, file string }{
+		"quoted space":      {`node "a b.dat"`, "a b.dat"},
+		"single quotes":     {`node 'a b.dat'`, "a b.dat"},
+		"escaped space":     {`node a\ b.dat`, "a b.dat"},
+		"quote in a quote":  {`sh -c "node 'a b.dat'"`, "a b.dat"},
+		"after cd":          {`cd lib && node x.dat`, "lib/x.dat"},
+		"after cd, no ext":  {`cd lib && node run`, "lib/run.js"},
+		"cd twice":          {`cd lib; cd sub && node x.dat`, "lib/sub/x.dat"},
+		"cd with a space":   {`cd "my lib" && node x.dat`, "my lib/x.dat"},
+		"root after cd":     {`cd lib && node ../x.dat`, "x.dat"},
+		"script in a shell": {`sh go.sh`, "lib/x.dat"},
+	} {
+		manifest, err := json.Marshal(map[string]any{"scripts": map[string]string{"postinstall": tc.cmd}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := read(t, tgz(t, "",
+			tf{name: "package/package.json", body: string(manifest)},
+			tf{name: "package/go.sh", body: "cd lib\nnode x.dat\n"},
+			tf{name: "package/" + tc.file, body: "run-marker()"},
+		), Options{Registry: NPM})
+		if groups(p)["package/"+tc.file] != GroupRun || !strings.Contains(p.InstallText(), "run-marker()") || !p.Coverage.Complete {
+			t.Errorf("%s: groups %v coverage %+v", name, groups(p), p.Coverage)
+		}
+	}
+}
+
+func TestImplicitGypInstall(t *testing.T) {
+	const hook = "install: node-gyp rebuild"
+	for name, tc := range map[string]struct {
+		manifest string
+		scripts  map[string]string
+		gyp      string
+		want     bool
+	}{
+		"no script":        {`{}`, nil, "binding.gyp", true},
+		"postinstall only": {`{"scripts":{"postinstall":"node a.js"}}`, nil, "binding.gyp", true},
+		"own install":      {`{"scripts":{"install":"node a.js"}}`, nil, "binding.gyp", false},
+		"own preinstall":   {`{}`, map[string]string{"preinstall": "node a.js"}, "binding.gyp", false},
+		"turned off":       {`{"gypfile":false}`, nil, "binding.gyp", false},
+		"not in the root":  {`{}`, nil, "sub/binding.gyp", false},
+	} {
+		p := read(t, tgz(t, "",
+			tf{name: "package/package.json", body: tc.manifest},
+			tf{name: "package/" + tc.gyp, body: `{"targets":[{"sources":["src/a.cc"],"x":"<!(node gen.dat)"}]}`},
+			tf{name: "package/src/a.cc", body: "int compiled_marker;"},
+			tf{name: "package/gen.dat", body: "generator-marker()"},
+		), Options{Registry: NPM, Scripts: tc.scripts})
+		install := p.InstallText()
+		if strings.Contains(install, hook) != tc.want {
+			t.Errorf("%s: %q", name, install)
+		}
+		if tc.want && (!strings.Contains(install, "generator-marker()") || strings.Contains(install, "compiled_marker")) {
+			t.Errorf("%s: %q", name, install)
 		}
 	}
 }
