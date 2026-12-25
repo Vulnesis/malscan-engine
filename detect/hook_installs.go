@@ -18,7 +18,8 @@ const HookInstallsPackageID = "HOOK-INSTALLS-PACKAGE"
 func NeedsReview(findings []Finding) []Finding {
 	var out []Finding
 	for _, f := range findings {
-		if f.ID == HookInstallsPackageID {
+		switch f.ID {
+		case HookInstallsPackageID, HookRunsDownloadID, HookRemoteCommandID, HookSendsEnvID, HookHiddenProgramID:
 			out = append(out, f)
 		}
 	}

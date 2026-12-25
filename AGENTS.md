@@ -126,6 +126,11 @@ and gated via `config.EcosystemConfig.Enabled`.
    - **A hook that installs another package asks for review** (`detect/hook_installs.go`).
      `HOOK-INSTALLS-PACKAGE` is a trigger: it neither publishes nor blocks. `NeedsReview` returns it, so a
      scanner can hold the package for a person.
+   - **A hook that lets a server choose the command asks for review** (`detect/hook_downloads.go`, `detect/js_flow.go`).
+     `JS-HOOK-RUNS-DOWNLOAD` and `JS-HOOK-REMOTE-COMMAND` follow a downloaded value through callbacks, functions and
+     `await` to `exec`, `eval` or a shell. `HOOK-SENDS-ENVIRONMENT` follows the whole
+     environment to a request in the same way. `JS-HOOK-HIDDEN-PROGRAM` is a call of `child_process[name]` with an awaited value. They read only what an install hook runs, and are triggers like the one above.
+     They become evidence only after a count over ordinary packages with install hooks. The reader is bounded.
    - **A cargo config finding is dropped only when every use of the path is harmless**
      (`detect/cargo_config.go`): a comment, a printed text, a read, a question such as `exists()`, or a
      `rerun-if-changed` line. The path is followed through names, functions and lists. A use that is not

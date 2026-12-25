@@ -97,3 +97,54 @@ func TestNpmHookInlineImportTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestNpmHookFileNames(t *testing.T) {
+	read := func(hook, file string) string {
+		files, more := npmHookFileList(npmPkg("postinstall: "+hook+"\n", file, "body()"))
+		return strings.Join(append(files, more...), "")
+	}
+	for hook, file := range map[string]string{
+		"node scripts/postinstall":           "scripts/postinstall.js",
+		"node ./scripts/postinstall && true": "scripts/postinstall.cjs",
+		"node bin/setup":                     "bin/setup",
+		"node ./scripts":                     "scripts/index.js",
+		"node \"scripts/a\"":                 "scripts/a.js",
+		"node .":                             "index.js",
+		"bun run scripts/a.js":               "scripts/a.js",
+		"bun scripts/a.ts":                   "scripts/a.ts",
+		"tsx scripts/a.ts":                   "scripts/a.ts",
+		"node --no-warnings scripts/a.mjs":   "scripts/a.mjs",
+	} {
+		if !strings.Contains(read(hook, file), "body()") {
+			t.Errorf("%s: %s is not read", hook, file)
+		}
+	}
+	for hook, file := range map[string]string{
+		"node scripts/postinstall": "lib/postinstall.js",
+		"node -v":                  "v.js",
+		"echo node":                "node.js",
+	} {
+		if got := read(hook, file); got != "" {
+			t.Errorf("%s: %s is read", hook, file)
+		}
+	}
+}
+
+// A file named in one of the other ways gives nothing that publishes by itself.
+func TestOtherHookFileNamesOnlyAskForReview(t *testing.T) {
+	const remote = "import('https://example.test/x.js')\n"
+	evidence := func(hook, file string) int {
+		return len(Evidence(Detect(npmPkg("postinstall: "+hook+"\n", file, remote))))
+	}
+	if evidence("node install.js", "install.js") == 0 {
+		t.Fatal("the sample does not fire when the file is named in full")
+	}
+	for hook, file := range map[string]string{
+		"bun install --cwd sub": "install.js", "bun build ./src/a.ts": "src/a.ts", "bun run build": "build.js",
+		"echo 'run node install by hand'": "install.js", "node scripts/a": "scripts/a.js",
+	} {
+		if n := evidence(hook, file); n != 0 {
+			t.Errorf("%s: %d findings that publish from %s", hook, n, file)
+		}
+	}
+}
