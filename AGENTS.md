@@ -30,6 +30,7 @@ the surface, never the keyword alone.
 |---------|------|
 | `detect` | The engine. `Detect(ctx)` runs every enabled detector over a `PackageContext` and returns `[]Finding`. Pattern detectors (`data/patterns.toml`, compiled in `patterns.go`), behavioural detectors (`shell.go`, `onion.go`, `homograph.go`, `name.go`, `temporal.go`, `ownership.go`, `metadata.go`, `binsource.go`, `checksum.go`), and the multi-line registry-native TTP detector (`behaviors.go`). |
 | `detect` (qualification) | `qualify.go` maps every signal id to a `Qualification{Intent, Tactic, Behavior, Differentiator}` — the documented bad-actor behaviour and the **benign-vs-malicious differentiator**. This is *advisory metadata* attached to findings; it does **not** change the mint/verdict (Class still gates that). |
+| `archive` | Reads npm and PyPI archives in memory into the files a scan needs, files that run first, with a `Coverage` record. Archives are hostile input: every limit that is hit must end in the record with `Complete` false, never in a silent skip. Never writes to disk, never runs anything. |
 | `ioc` | Extracts IOCs + artifact hashes (domains, URLs, IPs, hashes, install commands, wallets, exfil endpoints) from a package. Uses `allow` so benign values are never minted. |
 | `badhash` | Case-insensitive known-bad artifact-hash set (embedded seed + runtime `MalwareIoc` rows). A hash hit is `evidence`. |
 | `goodkeys` | Allowlist of known-good signing keys/identities (GitHub web-flow GPG, `github-actions[bot]`, Dependabot, GitLab web-commit). **Must be checked FIRST** before any DB/registry/GitHub-API actor lookup. |
@@ -46,6 +47,10 @@ sets `Ecosystem` and `PkgbuildExecutes`), resolves config
 then `detect.CombinedVerdict(findings)` (or `IsMaliciousCombined`). Detectors that
 do I/O (`iocscan`, `badhash`, `ioc`, `goodkeys`) are invoked **outside** `Detect`
 and gated via `config.EcosystemConfig.Enabled`.
+
+Content built from an archive names its files with a per-scan marker (`detect.Marker`) and is
+read with `detect.DetectMarked` and `iocscan.Matcher.MatchMarked`. `Detect` keeps the plain
+header form for callers that build their own content.
 
 ---
 

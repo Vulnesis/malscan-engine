@@ -14,11 +14,36 @@ VDB processors (`vdb-manager`) and the `package-firewall`.
 | Package | Purpose |
 |---------|---------|
 | `detect` | Malicious-PKGBUILD/formula detection engine (Go port of [traur](https://github.com/Sohimaster/traur), MIT). Pattern + behavioural detectors emit `Finding`s classed `evidence` (mints alone), `trigger` (combines with a high-entropy payload), or `context` (metadata only). `IsMaliciousCombined` applies the combination gate. |
+| `archive` | Reads an npm tarball, PyPI sdist or wheel in memory, files that run first, under size, count, ratio and time limits, and returns a `Coverage` record of what was and was not read. See [Reading an archive](#reading-an-archive-archive). |
 | `ioc` | Indicator-of-compromise + artifact-hash extraction from a package's PKGBUILD/install-scripts/latest-diff. |
 | `badhash` | Case-insensitive known-bad artifact-hash set: an embedded seed list, augmentable at runtime with `MalwareIoc` file-hash rows from the shared database. |
 | `goodkeys` | ALLOWLIST of known-good infrastructure signing keys/identities (GitHub `web-flow` GPG key `4AEE18F83AFDEB23`, `github-actions[bot]`, Dependabot, GitLab web-commit). Threat-actor key/email enrichment **MUST call `goodkeys.New().IsKnownGood(token)` / `IsKnownGoodEmail(email)` FIRST** and skip the DB/registry/GitHub-API actor-key lookup on a hit — a web-merged commit is signed by GitHub, not the attacker. Hardcoded, provenance-commented list; runtime-augmentable via `AddKey`/`AddEmail`. |
 | `config` | Per-ecosystem capability configuration: committed repo defaults (`config/defaults/*.json`, embedded via `//go:embed`) overlaid by optional system overrides. Lets an operator disable detectors for a registry and have the engine **short-circuit them at runtime** — no rebuild. See [Configuration](#configuration-how-the-go-modules-read-it). |
 | `iocscan` | STIX domain/IP/URL IOC **filesystem scan** (`ioc-scan` capability). Pulls indicators from the public STIX feeds, caches them to the OS temp dir with a TTL, then walks a working directory — and optionally ELF binaries — returning evidence (host + path + file-content context) for any file referencing known-bad infrastructure. Stateless and stdlib-only. See [STIX IOC filesystem scan](#stix-ioc-filesystem-scan-iocscan). |
+
+### Reading an archive (`archive`)
+
+```go
+pkg, err := archive.Read(ctx, tarball, archive.Options{Registry: archive.NPM, Scripts: doc.Scripts, Published: doc.Dist.Integrity})
+
+c := &detect.PackageContext{
+	Name:                 name,
+	Ecosystem:            "npm",
+	PkgbuildContent:      pkg.Text(pkg.Marker()),
+	InstallScriptContent: pkg.InstallText(),
+}
+findings := detect.DetectMarked(c, pkg.Marker())
+hits := matcher.MatchMarked("x/package.json", c.PkgbuildContent, pkg.Marker())
+if !pkg.Coverage.Complete {
+	// Something that can run was not read: never report that nothing was found.
+}
+```
+
+Each header line of `pkg.Text(pkg.Marker())` carries a marker taken from the archive's SHA-256,
+and `DetectMarked` and `MatchMarked` treat only those lines as file boundaries.
+`pkg.Text("")` is the same files with plain headers, which does not change with the archive's
+checksum: use it to compare two releases. A compiled program counts as something that can run
+and was not read; it is listed in `pkg.Binaries` with its SHA-256.
 
 ## Configuration: how the Go modules read it
 
