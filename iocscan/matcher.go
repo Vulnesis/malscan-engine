@@ -5,7 +5,9 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/vulnesis/malscan-engine/allow"
 	"github.com/vulnesis/malscan-engine/detect"
@@ -173,7 +175,8 @@ type lineMatch struct {
 }
 
 var (
-	urlRe    = regexp.MustCompile("(?i)\\bhttps?://[^\\s'\"`<>)\\]}\\\\]+")
+	// urlRe also reads the JSON-escaped form, `https:\/\/name\/path`.
+	urlRe    = regexp.MustCompile("(?i)\\bhttps?:(?://|\\\\/\\\\/)(?:[^\\s'\"`<>)\\]}\\\\]|\\\\/)+")
 	domainRe = regexp.MustCompile(`(?i)\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\b`)
 	ipv4Re   = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
 	ipv6Re   = regexp.MustCompile(`(?i)\b[0-9a-f:]{4,45}\b`)
@@ -214,27 +217,27 @@ func (m *Matcher) matchLine(s string, skipIPv4 bool) []lineMatch {
 		}
 	}
 	for _, loc := range urlRe.FindAllStringIndex(s, -1) {
-		whole := s[loc[0]:loc[1]]
+		whole, rawAt := unescapeSlashes(s[loc[0]:loc[1]], loc[0])
 		lookupURL(whole, loc[0])
 		if host := urlHost(whole); host != "" {
-			col := loc[0]
+			col := 0
 			if idx := strings.Index(strings.ToLower(whole), strings.ToLower(host)); idx >= 0 {
-				col += idx
+				col = idx
 			}
-			lookupHost(host, col)
+			lookupHost(host, rawAt(col))
 		}
 		for _, part := range urlParts(whole) {
-			u, at := whole[part[0]:part[1]], loc[0]+part[0]
+			u, at := whole[part[0]:part[1]], rawAt(part[0])
 			lookupURL(u, at)
 			for _, n := range urlCuts(u) {
 				lookupURL(u[:n], at)
 			}
-			spanEnd := at + len(u)
+			spanEnd := rawAt(part[1])
 			if start, end, ok := hostSpan(u); ok {
-				lookupHost(u[start:end], at+start)
+				lookupHost(u[start:end], rawAt(part[0]+start))
 				// What follows a separator is not part of this address: read it as bare text.
-				if end < len(u) && strings.IndexByte(";,|&", u[end]) >= 0 {
-					spanEnd = at + end
+				if end < len(u) && (u[end] >= utf8.RuneSelf || strings.IndexByte(";,|&", u[end]) >= 0) {
+					spanEnd = rawAt(part[0] + end)
 				}
 			}
 			urlSpans = append(urlSpans, []int{at, spanEnd})
@@ -909,13 +912,10 @@ func domainHasNumericTail(s string, end int) bool {
 	return end+1 < len(s) && s[end] == '.' && s[end+1] >= '0' && s[end+1] <= '9'
 }
 
+// The spans are in order and do not overlap: a line can hold many of them.
 func insideSpan(spans [][]int, pos int) bool {
-	for _, sp := range spans {
-		if pos >= sp[0] && pos < sp[1] {
-			return true
-		}
-	}
-	return false
+	i := sort.Search(len(spans), func(i int) bool { return spans[i][1] > pos })
+	return i < len(spans) && pos >= spans[i][0]
 }
 
 // looksLikeCodeToken reports whether the bare domain at col is an unquoted identifier chain in a
