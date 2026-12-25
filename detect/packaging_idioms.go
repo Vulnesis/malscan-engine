@@ -1,6 +1,9 @@
 package detect
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 // Packaging idioms. A PKGBUILD (or formula, spec, ebuild) installs files into a staging root and
 // tells the user what to run; the same words are hostile when they act on the HOST. Re-reading the
@@ -134,10 +137,9 @@ var (
 	chromeSandboxRE = regexp.MustCompile(`(?i)chrome[-_]sandbox|chromeSandbox`)
 )
 
-// loopbackURLRE is a loopback host named as a URL or host:port; anyURLHostRE is any http(s) host.
+// loopbackURLRE is a loopback host named as a URL or host:port.
 var (
 	loopbackURLRE = regexp.MustCompile(`(?:https?://)?(?:localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|0\.0\.0\.0|\[::1\])(?::|/|\b)`)
-	anyURLHostRE  = regexp.MustCompile(`https?://(\[[^\]]*\]|[^/\s"'` + "`" + `:\\)\]},;|]+)`)
 )
 
 // suppressLoopbackPost reports whether a P-CURL-POST-DATA line only posts to this machine:
@@ -148,8 +150,12 @@ func suppressLoopbackPost(line string) bool {
 	if !loopbackURLRE.MatchString(line) {
 		return false
 	}
-	for _, m := range anyURLHostRE.FindAllStringSubmatch(line, -1) {
-		if !loopbackHostRE.MatchString(m[1]) {
+	hosts, sure := lineHosts(line, true)
+	if !sure {
+		return false
+	}
+	for _, h := range hosts {
+		if !loopbackHostRE.MatchString(h.host) {
 			return false
 		}
 	}
@@ -161,12 +167,13 @@ func suppressLoopbackPost(line string) bool {
 // which fetches nothing hidden. shortURLRE pulls the path of each shortener URL off a line.
 var (
 	shortenerAPIRE = regexp.MustCompile(`^(?:api-create\.php|create\.php|api\.php|api/|v\d/shorten)`)
-	shortURLRE     = regexp.MustCompile(`(?:^|[^A-Za-z0-9.-])(?:bit\.ly|tinyurl\.com|t\.co|is\.gd|v\.gd|short\.io)/(\S*)`)
+	shortURLRE     = regexp.MustCompile(`(?:^|[^A-Za-z0-9.-])(?:bit\.ly|tinyurl\.com|t\.co|is\.gd|v\.gd|short\.io)/([^\s;|]*)`)
 )
 
 // suppressShortenerAPI reports whether every shortener URL on line is the shortener's own API.
 func suppressShortenerAPI(line string) bool {
-	urls := shortURLRE.FindAllStringSubmatch(line, -1)
+	// "&&" ends a command, so a link after it is read by itself.
+	urls := shortURLRE.FindAllStringSubmatch(strings.ReplaceAll(line, "&&", ";"), -1)
 	if len(urls) == 0 {
 		return false
 	}
