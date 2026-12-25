@@ -45,6 +45,12 @@ func (m *Matcher) MatchText(name, content string) []Evidence {
 	return m.matchText(name, name, content)
 }
 
+// MatchMarked is MatchText for content built from an archive's files with the archive's Marker:
+// only header lines that carry mark start a member. With an empty mark it is MatchText.
+func (m *Matcher) MatchMarked(name, content string, mark detect.Marker) []Evidence {
+	return m.matchText(name, name, mark.Plain(content))
+}
+
 // MatchBytes scans raw bytes: ELF / NUL-containing input is treated as binary
 // (printable strings are extracted and matched, IsBinary evidence with a byte
 // offset); anything else is matched as text.
