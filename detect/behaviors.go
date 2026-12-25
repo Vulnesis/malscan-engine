@@ -180,12 +180,18 @@ func analyzeBadActorBehaviors(ctx *PackageContext) []Finding {
 	// dependency fetches. Benign build.rs never rewrites the global cargo
 	// config. Intent: persistence → ClassEvidence.
 	if eco == "cargo" || eco == "rust" || eco == "" {
-		if cargoConfigWritten(hookScope) {
+		switch used, written := cargoConfigUse(hookScope); {
+		case written:
 			out = append(out, qualifiedEvidence(
 				"CARGO-CONFIG-PERSISTENCE",
 				"behavioral",
 				"build.rs writes the global ~/.cargo/config.toml (or .cargo/config.toml): documented Rust supply-chain persistence TTP — a malicious build script installs a credential helper or replaces the registry to hijack future fetches. Benign build.rs never rewrites the cargo config.",
 			))
+		case used:
+			f := qualifiedTrigger(CargoConfigUseID, "behavioral",
+				"build.rs names the cargo config (.cargo/config.toml) and does more with the path than reading or printing it. No call that writes the file was found, so a person decides what the path is for.")
+			f.Surface = SurfaceInstall
+			out = append(out, f)
 		}
 	}
 

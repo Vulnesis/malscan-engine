@@ -107,14 +107,17 @@ func FuzzCargoConfig(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		r := newRustReader()
-		got := r.written(s)
+		got := r.used(s)
+		if used, written := cargoConfigUse(s); got && !used || written && !used {
+			t.Fatalf("%q: used %v, written %v", s, used, written)
+		}
 		if limit := -200 * (len(s) + 1000); r.left < limit {
 			t.Fatalf("%q: %d steps over the budget", s, -r.left)
 		}
-		if got && !cargoConfigWritten("// a comment\n"+s) {
+		if got && !cargoUsed("// a comment\n"+s) {
 			t.Fatalf("%q: a comment before it removes the finding", s)
 		}
-		if got && !r.cut && !cargoConfigWritten(s+"\n;fn other_name() { println!(\"a\"); }\n") {
+		if got && !r.cut && !cargoUsed(s+"\n;fn other_name() { println!(\"a\"); }\n") {
 			t.Fatalf("%q: a function after it removes the finding", s)
 		}
 	})

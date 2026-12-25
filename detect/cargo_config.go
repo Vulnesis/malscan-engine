@@ -8,9 +8,14 @@ import (
 )
 
 // A build script that writes a cargo config hijacks later builds. Many honest ones only mention the
-// path: in a comment, a help text, a rerun-if-changed list, or code that reads it. The finding is kept
-// unless every use of the path is one of those. The path is followed through names, functions and
-// collections, and a use that is not known counts as a write.
+// path: in a comment, a help text, a rerun-if-changed list, or code that reads it. When every use of the path
+// is one of those there is no finding. A call that writes the file is evidence (cargo_write.go). Everything
+// between the two is for a person to judge. The path is followed through names, functions and collections.
+
+// CargoConfigUseID marks a build script that does more with the path of a cargo config than reading or
+// naming it, and in which no call is found that writes the file. It is a trigger: it publishes nothing and
+// blocks nothing. NeedsReview returns it.
+const CargoConfigUseID = "CARGO-CONFIG-USE"
 
 const (
 	cargoConfig = 1 << iota // the path of a cargo config
@@ -117,6 +122,7 @@ type rustReader struct {
 	uses   map[rustName][]int
 	queue  []int
 	kept   bool
+	ready  bool // the script is read as far as its functions and names
 	cut    bool // the text ends inside a string or a comment
 	writes bool // the script has a call that writes a file
 	opens  bool // other files, or another current folder, take part in the script
@@ -132,13 +138,19 @@ const cargoWork = 2 << 20
 // cargoTextLimit is the longest script that is read. In a longer one, naming the path is enough.
 const cargoTextLimit = 1 << 20
 
-// cargoConfigWritten reports whether Rust source uses the path of a cargo config for more than reading or
-// naming it.
-func cargoConfigWritten(src string) bool {
+// cargoConfigUse reports whether Rust source uses the path of a cargo config for more than reading or
+// naming it, and whether a call in it writes the file.
+func cargoConfigUse(src string) (used, written bool) {
 	if len(src) > cargoTextLimit {
-		return cargoPathRE.MatchString(src) || cargoFileRE.MatchString(src) && cargoHomeRE.MatchString(src)
+		return cargoPathRE.MatchString(src) || cargoFileRE.MatchString(src) && cargoHomeRE.MatchString(src), false
 	}
-	return newRustReader().written(src)
+	r := newRustReader()
+	used = r.used(src)
+	if r.ready {
+		r.left = cargoWork
+		written = r.writesCargoConfig()
+	}
+	return used || written, written
 }
 
 func newRustReader() *rustReader {
@@ -147,7 +159,8 @@ func newRustReader() *rustReader {
 		names: []string{""}, held: map[rustName]byte{}, uses: map[rustName][]int{}}
 }
 
-func (r *rustReader) written(src string) bool {
+// used reports whether a use of the path is not known to be harmless.
+func (r *rustReader) used(src string) bool {
 	if !strings.Contains(src, "config") || !strings.Contains(strings.ToLower(src), "cargo") {
 		return false
 	}
@@ -173,10 +186,11 @@ func (r *rustReader) written(src string) bool {
 	r.writes = cargoWriteCallRE.MatchString(src)
 	r.joins = r.writes && seen&cargoConfig != 0
 	r.declarations()
+	r.bindings()
+	r.ready = r.left > 0
 	if r.opens && r.writes && seen&cargoConfig != 0 {
 		return true
 	}
-	r.bindings()
 	for i, t := range r.toks {
 		switch t.kind {
 		case 'i':
