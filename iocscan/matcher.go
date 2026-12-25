@@ -240,6 +240,10 @@ func (m *Matcher) matchLine(s string, skipIPv4 bool) []lineMatch {
 					spanEnd = rawAt(part[0] + end)
 				}
 			}
+			if name, start, n := dottedHost(u); n > 0 {
+				lookupHost(name, rawAt(part[0]+start))
+				lookupURL(u[:start]+name+u[start+n:], at)
+			}
 			urlSpans = append(urlSpans, []int{at, spanEnd})
 		}
 	}
@@ -266,14 +270,21 @@ func (m *Matcher) matchLine(s string, skipIPv4 bool) []lineMatch {
 	// whole branch for generated/minified content (see suppressIPv4ForFile /
 	// isMinifiedLine) where IP-shaped numeric noise is pervasive.
 	if !skipIPv4 {
+		// The addresses come in order, so the last quote before each is carried along: looking
+		// back over the whole line for every one of them is quadratic.
+		lastQuote, scanned := -1, 0
 		for _, loc := range ipv4Re.FindAllStringIndex(s, -1) {
+			if i := strings.LastIndexAny(s[scanned:loc[0]], `"'`); i >= 0 {
+				lastQuote = scanned + i
+			}
+			scanned = loc[0]
 			if !ipBoundaryOK(s, loc[0], loc[1]) {
 				continue
 			}
 			// Reject only tokens that were never an address — a literal that a real
 			// C2 could not inhabit. Anything that COULD be a malicious endpoint
 			// (including IPv4-mapped IPv6 like ::ffff:1.2.3.4) is kept for matching.
-			if ipv4InSlashVersion(s, loc[0]) || ipv4InSVGGeometry(s, loc[0]) ||
+			if ipv4InSlashVersion(s, loc[0]) || svgGeometryOpensAt(s, lastQuote) ||
 				ipv4InVersionConstraint(s, loc[0]) || ipv4InVersionField(s, loc[0]) {
 				continue
 			}
@@ -415,32 +426,25 @@ var svgGeometryAttrs = []string{
 // candidate; a real IP in any other attribute on the same element has the
 // attribute's closing quote in between and is therefore still matched.
 func ipv4InSVGGeometry(s string, start int) bool {
-	pre := s[:start]
-	open := -1 // end index of the nearest boundary-anchored geometry opener
-	for _, attr := range svgGeometryAttrs {
-		for from := 0; ; {
-			i := strings.Index(pre[from:], attr)
-			if i < 0 {
-				break
-			}
-			idx := from + i
-			from = idx + 1
-			// The attribute name must start at a separator, else this is the tail
-			// of a longer name (the "d=\"" inside onload="…", id="…", download="…").
-			if idx > 0 && pre[idx-1] != ' ' && pre[idx-1] != '\t' {
-				continue
-			}
-			if end := idx + len(attr); end > open {
-				open = end
-			}
-		}
-	}
-	if open < 0 {
+	return svgGeometryOpensAt(s, strings.LastIndexAny(s[:start], `"'`))
+}
+
+// svgGeometryOpensAt reports whether the quote at s[quote] opens a geometry value. Every
+// opener ends in a quote and no quote may stand between it and the candidate, so only the
+// last quote before the candidate can be one.
+func svgGeometryOpensAt(s string, quote int) bool {
+	if quote < 0 {
 		return false
 	}
-	// A quote between the opener and the candidate means that geometry value
-	// already closed — the candidate lives in some later, non-geometry context.
-	return !strings.ContainsAny(s[open:start], `"'`)
+	for _, attr := range svgGeometryAttrs {
+		idx := quote + 1 - len(attr)
+		// The attribute name must start at a separator, else this is the tail
+		// of a longer name (the "d=\"" inside onload="…", id="…", download="…").
+		if idx >= 0 && s[idx:quote+1] == attr && (idx == 0 || s[idx-1] == ' ' || s[idx-1] == '\t') {
+			return true
+		}
+	}
+	return false
 }
 
 // strictIPv4 reports whether ipStr is a canonical dotted-quad: exactly four

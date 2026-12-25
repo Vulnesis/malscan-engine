@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// A 256 KB line of listed addresses is read in time that grows with its length. The bound is
-// wide, for slow and busy machines: a walk over every earlier address takes far longer.
+// A 256 KB line of listed addresses is read and its time logged. The bound is a ceiling for
+// slow and busy machines; it is too wide to tell a walk over every earlier address apart.
 func TestURLManyAddressesOnOneLine(t *testing.T) {
 	set := NewIndicatorSet()
 	for i := 0; i < 20000; i++ {
@@ -31,6 +31,36 @@ func TestURLManyAddressesOnOneLine(t *testing.T) {
 		}
 		if took > 30*time.Second {
 			t.Errorf("%q: took %s", sep, took)
+		}
+	}
+}
+
+// The same for bare IPv4 addresses, listed or not, on a 1 MB line.
+func TestManyIPv4OnOneLine(t *testing.T) {
+	set := NewIndicatorSet()
+	for i := 0; i < 2000; i++ {
+		set.Add(&Indicator{Type: TypeIPv4, Value: fmt.Sprintf("45.77.%d.%d", i/200, i%200+1)})
+	}
+	m := NewMatcher(set, 0)
+	for _, listed := range []int{0, 2000} {
+		var b strings.Builder
+		for i := 0; b.Len() < 1<<20; i++ {
+			if i < listed {
+				fmt.Fprintf(&b, "45.77.%d.%d ", i/200, i%200+1)
+			} else {
+				b.WriteString("45.78.83.7 ")
+			}
+		}
+		line := b.String()
+		start := time.Now()
+		got := len(m.matchLine(line, false))
+		took := time.Since(start)
+		t.Logf("%d listed: %s", listed, took)
+		if got != listed {
+			t.Errorf("%d of %d matched", got, listed)
+		}
+		if took > 60*time.Second {
+			t.Errorf("%d listed: took %s", listed, took)
 		}
 	}
 }

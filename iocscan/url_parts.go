@@ -143,3 +143,43 @@ func urlCuts(u string) []int {
 	}
 	return cuts
 }
+
+// dottedHost reads the host of the address u with an ideographic full stop, in its full or half
+// width form, taken as "." between letters or digits, as a browser takes it. It returns that
+// name, where the host starts and how many bytes of u it covers; n is 0 when u holds no such
+// stop. The stop also ends a sentence, so this reading is looked up beside the other one.
+func dottedHost(u string) (name string, start, n int) {
+	start, end, ok := hostSpan(u)
+	if !ok || !isIdeographicStop(u[end:]) {
+		return "", 0, 0
+	}
+	var b strings.Builder
+	b.WriteString(u[start:end])
+	last, _ := utf8.DecodeLastRuneInString(u[start:end])
+	stops := 0
+	i := end
+	for i < len(u) {
+		r, size := utf8.DecodeRuneInString(u[i:])
+		if isIdeographicStop(u[i:]) {
+			next, _ := utf8.DecodeRuneInString(u[i+size:])
+			if !isNameRune(last) || !isNameRune(next) {
+				break
+			}
+			r = '.'
+			stops++
+		} else if r != '.' && r != '-' && r != '_' && !isNameRune(r) {
+			break
+		}
+		b.WriteRune(r)
+		last = r
+		i += size
+	}
+	if stops == 0 {
+		return "", 0, 0
+	}
+	return b.String(), start, i - start
+}
+
+func isIdeographicStop(s string) bool {
+	return strings.HasPrefix(s, "\u3002") || strings.HasPrefix(s, "\uff0e") || strings.HasPrefix(s, "\uff61")
+}

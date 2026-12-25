@@ -210,3 +210,21 @@ func TestURLJSONEscaped(t *testing.T) {
 		}
 	}
 }
+
+func TestURLIdeographicStop(t *testing.T) {
+	m := NewMatcher(boundarySet(), 0)
+	for _, stop := range []string{"\u3002", "\uff0e", "\uff61"} {
+		if line := "https://listed-c2" + stop + "app/x"; !matched(m, line, TypeDomain, "listed-c2.app") {
+			t.Errorf("%q: no domain match", line)
+		}
+		if line := "https://files-c2" + stop + "app/x.sh"; !matched(m, line, TypeURL, "https://files-c2.app/x.sh") {
+			t.Errorf("%q: no URL match", line)
+		}
+		// The same mark ends a sentence.
+		for _, tail := range []string{stop, stop + "\u7136\u540e"} {
+			if line := "https://listed-c2.app" + tail; !matched(m, line, TypeDomain, "listed-c2.app") {
+				t.Errorf("%q: no match", line)
+			}
+		}
+	}
+}
