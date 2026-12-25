@@ -175,3 +175,17 @@ func TestHostAndPortEnd(t *testing.T) {
 		}
 	}
 }
+
+// A call on the string that ends in a port number leaves the address as it is.
+func TestPortNumberThenCode(t *testing.T) {
+	const line = `let uri = "https://192.168.1.1:443".parse::<Uri>().unwrap();`
+	if !suppressNonRoutableIPURL("P-RAW-IP-URL", line) {
+		t.Errorf("%s: kept", line)
+	}
+	for _, tail := range []string{"$(printf x)", `"$P"`, "`id`", "$P", "''@other-host.app"} {
+		line := "curl http://127.0.0.1:443" + tail + "/i"
+		if suppressNonRoutableIPURL("P-RAW-IP-URL", line) {
+			t.Errorf("%s: suppressed", line)
+		}
+	}
+}

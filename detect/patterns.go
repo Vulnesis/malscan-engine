@@ -542,16 +542,20 @@ func (r *lineReader) host(rest string) (host string, sure bool) {
 	}
 	host = hostRE.FindString(word)
 	tail := rest[len(host):]
+	numbered := false
 	if after, ok := strings.CutPrefix(tail, ":"); ok {
 		port, known := r.port(after)
 		sure = sure && known
 		tail = after[len(port):]
+		numbered = port != "" && strings.Trim(port, "0123456789") == ""
 		// A quoted part in place of a port may hold a space and then the "@" of a user name.
 		if port == "" && quotesRE.MatchString(tail) {
 			sure = sure && !strings.Contains(cutAtAny(rest, "/"), "@")
 		}
 	}
-	return host, sure && host != "" && endsHost(tail)
+	// After a port number only an expansion or a written "@" can still give another host.
+	ended := endsHost(tail) || numbered && !strings.ContainsAny(cutAtAny(tail, "/?# \t\r\n"), "@$`")
+	return host, sure && host != "" && ended
 }
 
 // port returns the port at the start of s, which may be empty. known is false when it is a
