@@ -115,6 +115,7 @@ func Trigger(id, category, desc, matchedLine string) Finding {
 	return Finding{
 		ID: id, Category: category, Class: ClassTrigger,
 		CWE: DefaultMalwareCWE, Description: desc, MatchedLine: matchedLine,
+		Publish: PublishClass(id),
 	}
 }
 
@@ -127,6 +128,7 @@ func EvidenceFinding(id, category, cwe, desc, matchedLine string) Finding {
 	return Finding{
 		ID: id, Category: category, Class: ClassEvidence,
 		CWE: cwe, Description: desc, MatchedLine: matchedLine,
+		Publish: PublishClass(id),
 	}
 }
 
@@ -139,6 +141,10 @@ type Finding struct {
 	Points      int    // traur's original weight, retained for reference/sorting only
 	Description string // human-readable explanation
 	MatchedLine string // the triggering line (trimmed), when pattern-based
+
+	// Publish is the rule's publish class, as PublishClass(ID) gave it when the finding was made. A
+	// caller that changes the ID asks PublishClass again.
+	Publish Publish
 
 	// CVSSVector scores a ClassWeakness finding, taken from the rule that fired.
 	// Empty for every other class: only a weakness is reported as a vulnerability.

@@ -144,6 +144,8 @@ func Detect(ctx *PackageContext) []Finding {
 		f = append(f, analyzeBadActorBehaviors(ctx)...)
 	}
 
+	setPublish(f)
+
 	return f
 }
 
@@ -163,11 +165,12 @@ func setSurface(fs []Finding, surface string) {
 	}
 }
 
-// Evidence returns only the ClassEvidence findings from a Detect result.
+// Evidence returns only the ClassEvidence findings from a Detect result, without those of shadow
+// rules.
 func Evidence(findings []Finding) []Finding {
 	var out []Finding
 	for _, f := range findings {
-		if f.Class == ClassEvidence {
+		if f.Class == ClassEvidence && !shadowed(f) {
 			out = append(out, f)
 		}
 	}
@@ -212,7 +215,7 @@ func Weaknesses(findings []Finding) []Finding {
 // IsMalicious reports whether any evidence finding fired.
 func IsMalicious(findings []Finding) bool {
 	for _, f := range findings {
-		if f.Class == ClassEvidence {
+		if f.Class == ClassEvidence && !shadowed(f) {
 			return true
 		}
 	}
@@ -243,6 +246,9 @@ func highFidelity(findings []Finding) bool {
 	ids := map[string]bool{}
 	allLibrary := true
 	for _, f := range findings {
+		if shadowed(f) {
+			continue
+		}
 		if f.Surface == SurfaceInstall && f.Class != ClassContext {
 			return true // the install surface corroborates
 		}
@@ -281,7 +287,7 @@ func highFidelity(findings []Finding) bool {
 func CombinedVerdict(findings []Finding) Verdict {
 	// P0 — any factual evidence.
 	for _, f := range findings {
-		if f.Class == ClassEvidence {
+		if f.Class == ClassEvidence && !shadowed(f) {
 			return Verdict{Malicious: true, Path: "evidence", Reasons: []string{describe(f)}, HighFidelity: highFidelity(findings)}
 		}
 	}
@@ -291,7 +297,7 @@ func CombinedVerdict(findings []Finding) Verdict {
 	families := map[string]string{} // family -> a representative reason
 	ownerKnownBad := ""
 	for _, f := range findings {
-		if f.Class != ClassTrigger {
+		if f.Class != ClassTrigger || shadowed(f) {
 			continue
 		}
 		if f.ID == TriggerOwnerKnownBad {

@@ -4,6 +4,7 @@
 
 [[pkgbuild_analysis]]
 id = "P-CURL-PIPE"
+publish = "held"
 # hook_only: in an install hook this is download-and-execute. In a library's runtime source
 # it is an install HINT, a help string or a bootstrap helper: 1 of 1,147 pypi packages
 # carrying it is OpenSSF-confirmed malicious (and that one has other evidence), and the
@@ -29,6 +30,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub", "np
 
 [[pkgbuild_analysis]]
 id = "P-WGET-PIPE"
+publish = "held"
 pattern = 'wget\s[^|\n]*\|\s*(ba)?sh'
 points = 90
 description = "wget output piped to shell (download-and-execute)"
@@ -38,6 +40,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub", "np
 
 [[pkgbuild_analysis]]
 id = "P-REVSHELL-DEVTCP"
+publish = "held"
 # The bare path matched detector tables (`r"/dev/tcp/"`, `strings.Contains(cmd, "/dev/tcp/")`),
 # deny-lists and loopback port probes (`exec 3<>/dev/tcp/127.0.0.1/$PORT`): the 2026-10 audit found
 # 146 of 148 withdrawn lines firing. The path must now be the target of a shell fd redirect (`>&`,
@@ -52,6 +55,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-REVSHELL-NC"
+publish = "held"
 pattern = '\b(nc|ncat|netcat)[ \t]+(?:[^=;&|\n][^;&|\n]*?[ \t])?(-e|-c)[ \t]'
 points = 95
 description = "Netcat reverse shell"
@@ -59,6 +63,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-REVSHELL-SOCAT"
+publish = "held"
 pattern = 'socat\s.*TCP.*EXEC'
 points = 90
 description = "Socat reverse shell"
@@ -66,6 +71,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-REVSHELL-PYTHON"
+publish = "held"
 # `.*` ran across a whole minified line, and the bare words matched audit-hook tables
 # (`('socket.connect', ..., 'subprocess.Popen')`), `patch("socket.create_connection", ...)` mocks
 # and prose (2026-10 audit). Now: a socket, then a `connect(` call within 200 characters, then a
@@ -78,6 +84,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-EVAL-BASE64"
+publish = "held"
 # `eval` must be CALLED, not merely precede the word base64: the optional-paren form matched
 # "the eval-binding ROOT COMMITMENT (receipt.root_b64, a non-empty base64 string)" in a docstring.
 # A call is `eval(`, `eval $(`, eval "..." or eval `...`; the other direction is `| eval`.
@@ -90,6 +97,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub", "np
 
 [[pkgbuild_analysis]]
 id = "P-BASE64"
+publish = "held"
 pattern = 'base64\s+(\S+\s+)*(-d|--decode)'
 points = 60
 hook_only = true
@@ -98,6 +106,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-EVAL-VAR"
+publish = "held"
 pattern = 'eval\s+["$]'
 points = 50
 hook_only = true
@@ -106,6 +115,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-SOURCE-REMOTE"
+publish = "held"
 pattern = '(source|\.)\s+<\(curl'
 points = 90
 description = "Sourcing remote script via process substitution"
@@ -113,6 +123,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-GZIP-EXEC"
+publish = "held"
 pattern = '(gunzip|zcat)\s.*\|\s*(ba)?sh'
 points = 70
 description = "Compressed payload piped to shell"
@@ -120,6 +131,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-SSH-ACCESS"
+publish = "held"
 # hook_only: ssh clients, deploy tools and key managers name ~/.ssh in ordinary source (4 of
 # 662 pypi packages carrying this are OpenSSF-confirmed, all with other evidence). A build or
 # install hook reading it is the signal.
@@ -140,6 +152,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[pkgbuild_analysis]]
 id = "P-BROWSER-DATA"
+publish = "held"
 pattern = '\.(mozilla|config/chromium|config/google-chrome|config/BraveSoftware)/'
 points = 70
 description = "Accessing browser profile data"
@@ -149,6 +162,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[pkgbuild_analysis]]
 id = "P-GPG-ACCESS"
+publish = "held"
 # Same shape as P-SSH-ACCESS: the 2026-10 audit found 30 of 31 withdrawn lines firing on deny-lists
 # (`"~/.gnupg/**": "deny"`), `helm package --keyring ~/.gnupg/secring.gpg` docs and `touch
 # ~/.gnupg/common.conf`. The keyring now has to be read, copied or sent on the same line. Replay:
@@ -160,6 +174,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-PROFILE-MOD"
+publish = "held"
 pattern = '(>>?\s*~/\.(bashrc|zshrc|profile|bash_profile))'
 points = 55
 hook_only = true
@@ -168,6 +183,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-SYSTEMD-CREATE"
+publish = "held"
 pattern = 'install.*\.service.*systemd|systemctl\s+enable'
 points = 35
 description = "Creating/enabling systemd service"
@@ -175,6 +191,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-CRON-CREATE"
+publish = "held"
 # The crontab command, not the word. The 2026-10 audit replayed 644 withdrawn lines and 263 fired:
 # `crontab string` parameters, "crontab entries" prose, tool-name lists (`"crontab", "at"`),
 # `"../../etc/cron.d/evil"` traversal vectors, `'default' => '/etc/cron.d/x'` config and a go.mod
@@ -193,6 +210,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[pkgbuild_analysis]]
 id = "P-LD-PRELOAD"
+publish = "held"
 # Preloading a library is how sanitizers, fakeroot, jemalloc, Termux and GPU shims run:
 # `LD_PRELOAD=$(gcc -print-file-name=libasan.so)`, `export LD_PRELOAD=/usr/lib/libfakeroot/...`,
 # `cmd.Env = append(os.Environ(), "LD_PRELOAD=")`, and env deny-lists in sandboxes. The 2026-10 audit
@@ -209,6 +227,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-PASSWD-READ"
+publish = "held"
 # hook_only: outside an install hook the path is a string in a path-traversal test, a
 # docstring, a sandbox deny-list or a detector's own pattern table. Rescan of 10 withdrawn
 # mints: every matched line was one of those (`os.path.join(dest, "/etc/passwd")`,
@@ -231,6 +250,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[pkgbuild_analysis]]
 id = "P-DISCORD-WEBHOOK"
+publish = "held"
 pattern = 'discord(?:app)?\.com/api/webhooks/[0-9]{17,20}/[A-Za-z0-9_-]{50,}'
 points = 70
 description = "Discord webhook URL (data exfiltration channel)"
@@ -238,6 +258,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-SCHTASKS-PERSIST"
+publish = "held"
 # A Windows scheduled task created to run at every logon or boot: persistence. iobend 2.6.4
 # (GCVE-110-NPM-2026-033894, kept as malware in the 2026-10-25 audit) creates one from its
 # postinstall to start an agent daemon that runs server-sent commands. hook_only: management tools
@@ -250,6 +271,7 @@ hook_only = true
 
 [[pkgbuild_analysis]]
 id = "P-UAC-BYPASS"
+publish = "held"
 # The ms-settings registry hijack (HKCU\Software\Classes\ms-settings\Shell\Open\command plus
 # DelegateExecute, then fodhelper.exe) and the other auto-elevating binaries: a UAC bypass. The npm
 # hook file of metrics-probe-9b4c (GCVE-110-NPM-2026-033137, missed and confirmed in the 2026-10-25
@@ -263,6 +285,7 @@ hook_only = true
 
 [[pkgbuild_analysis]]
 id = "P-URL-SHORTENER"
+publish = "held"
 # A short link that is fetched. On rubygems and nuget (not demoted) and on every executing surface
 # the bare host matched doc links (`see https://bit.ly/2YrRzVc`, `[Immer] ... https://bit.ly/3cXEKWf`),
 # tweet text and t.co fixtures, spam-filter tests (`'Click here http://bit.ly/xyz'`) and shortener
@@ -286,6 +309,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-CURL-PIPE-PYTHON"
+publish = "held"
 pattern = 'curl\s[^|\n]*\|\s*python[23]?'
 points = 90
 description = "curl output piped to Python interpreter (download-and-execute)"
@@ -295,6 +319,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub", "np
 
 [[pkgbuild_analysis]]
 id = "P-CURL-PIPE-PERL"
+publish = "held"
 pattern = 'curl\s[^|\n]*\|\s*perl'
 points = 90
 description = "curl output piped to Perl interpreter (download-and-execute)"
@@ -304,6 +329,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub", "np
 
 [[pkgbuild_analysis]]
 id = "P-WGET-PIPE-PYTHON"
+publish = "held"
 pattern = 'wget\s[^|\n]*\|\s*python[23]?'
 points = 90
 description = "wget output piped to Python interpreter (download-and-execute)"
@@ -313,6 +339,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub", "np
 
 [[pkgbuild_analysis]]
 id = "P-PYTHON-INLINE"
+publish = "held"
 pattern = "python[23]?\\s+-c\\s+[\"']"
 points = 45
 hook_only = true
@@ -321,6 +348,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-SUID-BIT"
+publish = "held"
 # Set-user-ID only. `[2-7][0-7]{3}` and `g+s` matched setgid directories, which give a new file the
 # directory's group and run nothing as anyone: `find . -type d -exec chmod 2775 {} +`, `chmod -R
 # g+s $releasePath/$writable` in deploy tools, `chmod 2770 /data`. The 2026-10 audit found 60 of 76
@@ -336,6 +364,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-MKFIFO"
+publish = "held"
 # A named pipe is ordinary IPC: `t.Skipf("mkfifo unsupported")`, `.expect("mkfifo failed")`,
 # `mkfifo "$stdout_pipe" "$stderr_pipe"`, and `\s` also joined "mkfifo" to the next line. The
 # 2026-10 audit found all 131 withdrawn lines firing. The rule now needs the reverse-shell shape on
@@ -350,6 +379,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-OPENSSL-CLIENT"
+publish = "held"
 # `openssl s_client` is how everyone fetches a certificate (`echo | openssl s_client -connect
 # host:443 | openssl x509 -noout -enddate`), tests TLS, or tunnels ssh (ProxyCommand=openssl
 # s_client ...); the audit found 55 of 80 withdrawn lines firing on the command name. An encrypted C2
@@ -363,6 +393,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-CLIPBOARD-READ"
+publish = "held"
 # Reads only. The bare tool name matched writes (`xclip -selection clipboard` reads stdin INTO the
 # clipboard; `xsel --clipboard --input`, wl-copy, pbcopy) and prose ("requires xclip or xsel",
 # "Copy using wl-copy / xclip / xsel"): the 2026-10 audit found 152 of 171 withdrawn lines firing.
@@ -379,6 +410,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[pkgbuild_analysis]]
 id = "P-DISK-READ"
+publish = "held"
 pattern = '\bdd\s+if=/dev/sd'
 points = 60
 description = "Direct disk device read (data exfiltration)"
@@ -387,6 +419,7 @@ override_gate = false
 # Cryptocurrency mining
 [[pkgbuild_analysis]]
 id = "P-MINER-BINARY"
+publish = "held"
 pattern = '\b(xmrig|cpuminer|minerd|ethminer|bfgminer|cgminer|nbminer|phoenixminer|lolminer|gminer|teamredminer)\b'
 points = 70
 description = "Reference to cryptocurrency mining software"
@@ -394,6 +427,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-STRATUM-URL"
+publish = "held"
 pattern = 'stratum\+[a-z]+://'
 points = 85
 description = "Stratum mining protocol URL (cryptocurrency mining)"
@@ -401,6 +435,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-MINING-POOL"
+publish = "held"
 pattern = '(pool\.minergate|nanopool\.org|2miners\.com|f2pool\.com|ethermine\.org|nicehash\.com|miningpoolhub\.com|unmineable\.com|hashvault\.pro|moneroocean\.stream)'
 points = 80
 description = "Known cryptocurrency mining pool domain"
@@ -408,6 +443,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-CRYPTO-WALLET"
+publish = "held"
 # The Bitcoin branch used the base58 charset, which includes every hex digit, so
 # it matched any SHA-256 that happened to start with "bc1" -- and "#sha256=" ends
 # in a non-word character, so \b was satisfied. A PyPI simple index lists one
@@ -425,6 +461,7 @@ override_gate = false
 # Python remote code execution
 [[pkgbuild_analysis]]
 id = "P-PYTHON-EXEC-URL"
+publish = "held"
 file_exts = [".py", ".pyw"]
 pattern = 'exec\s*\(\s*(urlopen|requests\.get|urllib)'
 points = 90
@@ -433,6 +470,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-PYTHON-DYNAMIC-IMPORT"
+publish = "held"
 file_exts = [".py", ".pyw"]
 pattern = "__import__\\s*\\(\\s*['\"]os['\"]\\s*\\)\\s*\\.\\s*system"
 points = 65
@@ -442,6 +480,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-PYTHON-EXEC-COMPOUND"
+publish = "held"
 pattern = 'python[23]?\s+.*-c\s+.*exec\s*\('
 points = 80
 description = "Python one-liner with exec() (obfuscated code execution)"
@@ -450,6 +489,7 @@ override_gate = false
 # Download-chmod-execute chains
 [[pkgbuild_analysis]]
 id = "P-CHMOD-EXEC-CHAIN"
+publish = "held"
 pattern = 'chmod\s+(-\S+\s+)*\+x\s+\S+\s*[;&|]+\s*\./'
 points = 75
 description = "chmod +x followed by execution (download-chmod-execute chain)"
@@ -462,6 +502,7 @@ hook_only = true
 
 [[pkgbuild_analysis]]
 id = "P-WGET-CHMOD-EXEC"
+publish = "held"
 pattern = '(curl|wget)\s[^;&|\n]*\S+\s*[;&|]+\s*chmod\s+(-\S+\s+)*\+x'
 points = 85
 description = "Download followed by chmod +x (download-and-execute preparation)"
@@ -475,6 +516,7 @@ hook_only = true
 # /tmp staging
 [[pkgbuild_analysis]]
 id = "P-TMP-EXECUTION"
+publish = "held"
 pattern = '(chmod\s+(-\S+\s+)*\+x\s+/tmp/|>\s*/tmp/\S+\s*[;&|]+\s*(ba)?sh\s+/tmp/)'
 points = 70
 description = "Writing or executing files in /tmp (common malware staging)"
@@ -486,6 +528,7 @@ hook_only = true
 # Process backgrounding/hiding
 [[pkgbuild_analysis]]
 id = "P-NOHUP-BACKGROUND"
+publish = "held"
 # Starting a daemon with nohup is ordinary (`nohup ollama serve > /tmp/x.log 2>&1 &`), and the old
 # `.*&` also took the `&` of `2>&1`. The 2026-10 audit found 258 of 275 withdrawn lines firing on
 # dev servers, sandbox launchers and agent docs. The nohup body now needs a network or payload
@@ -504,6 +547,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[pkgbuild_analysis]]
 id = "P-DEVNULL-BACKGROUND"
+publish = "held"
 # `.*&` took the `&` of `2>&1` or `&&`, so every `command -v curl >/dev/null 2>&1 && ...` presence
 # probe and `curl -sf http://127.0.0.1:8000/health >/dev/null && break` health poll matched (the
 # 2026-10 audit: 296 of 324 withdrawn lines fired). The `&` must now background: not part of `>&`,
@@ -520,6 +564,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 # System reconnaissance
 [[pkgbuild_analysis]]
 id = "P-SYSINFO-RECON"
+publish = "held"
 # `\bip\s+addr` matched the English phrase "ip address", because "addr" is a prefix
 # of "address" and nothing required a boundary after it. Measured on production
 # 2026-08-08: this rule was the SOLE evidence for 189 packagist and 68 pypi malware
@@ -549,6 +594,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 # Hex/octal obfuscation
 [[pkgbuild_analysis]]
 id = "P-PRINTF-HEX"
+publish = "held"
 # Bounded to one line (2026-10 audit: `\s+.*` crossed lines and minified bundles).
 pattern = '\bprintf[ \t]+[^\n]{0,100}?(\\x[0-9a-fA-F]{2}){4,}'
 points = 60
@@ -557,6 +603,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-XXD-DECODE"
+publish = "held"
 pattern = 'xxd[ \t]+(?:\S+[ \t]+)*?(?:-r|-revert)\b'
 points = 55
 description = "xxd reverse (hex to binary decode, possible payload)"
@@ -565,6 +612,7 @@ override_gate = false
 # Kernel module / rootkit
 [[pkgbuild_analysis]]
 id = "P-KERNEL-MODULE-LOAD"
+publish = "held"
 # `modprobe <name>` loads a module the kernel already ships: kvm, tun, br_netfilter, overlay,
 # tcp_bbr, uinput, v4l2loopback. The 2026-10 audit found 121 of 135 withdrawn lines firing on
 # exactly that (container runtimes, VPN and device tools, help text), plus `nvidia-modprobe` and a
@@ -580,6 +628,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-KERNEL-MODULE-WRITE"
+publish = "held"
 # A write, into the real tree. The bare path matched reads (`ls -dt /usr/lib/modules/*lts*`,
 # `format!("/lib/modules/{}/kernel/...")`), relative trees inside a source archive
 # (`vmware-vmx/lib/modules/source/x.tar`, `${srcdir}/lib/modules`) and `--with-linux=` build flags:
@@ -595,6 +644,7 @@ override_gate = false
 # Pastebin URLs in PKGBUILD body (not just source array)
 [[pkgbuild_analysis]]
 id = "P-PASTEBIN-CODE"
+publish = "held"
 pattern = '(curl|wget)\s+[^;|&\n]*(pastebin\.com|paste\.ee|hastebin\.com|ptpb\.pw|ix\.io|dpaste\.com|ghostbin\.com|rentry\.co|termbin\.com)'
 points = 75
 description = "Downloading from paste service in build/package code (mutable untrusted source)"
@@ -603,6 +653,7 @@ override_gate = false
 # DNS/HTTP exfiltration
 [[pkgbuild_analysis]]
 id = "P-DNS-EXFIL"
+publish = "held"
 # DNS exfiltration puts the data in a label: `nslookup $(hostname).x.canarytokens.com`, `dig
 # $chunk.<domain>`. `\$` alone matched JavaScript template literals (`host ${host} is not
 # allowed`, `nslookup ${options.host}`), PHP echo strings ("(host $host)") and a plain lookup of a
@@ -618,6 +669,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-CURL-POST-DATA"
+publish = "held"
 # On npm (not demoted outside hooks) the rule matched curl commands printed for a human
 # (`console.log(`  curl -X POST http://localhost:${PORT}/mock/reset`)`) and hooks posting to the
 # tool's own local server (`curl -s -X POST http://127.0.0.1:${port}/hook/${event} -d @-`). A line
@@ -638,6 +690,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 # Archive extract-and-execute
 [[pkgbuild_analysis]]
 id = "P-ARCHIVE-EXEC"
+publish = "held"
 pattern = '(tar\s+[^;|&\n]*-?x[^;|&\n]*|unzip\s+[^;|&\n]*)[;&|]+\s*(\./|chmod\s+(-\S+\s+)*\+x)'
 points = 55
 description = "Archive extraction followed by execution (extract-and-execute chain)"
@@ -646,6 +699,7 @@ override_gate = false
 # Environment variable theft
 [[pkgbuild_analysis]]
 id = "P-ENV-TOKEN-ACCESS"
+publish = "held"
 pattern = '\$(AWS_SECRET_ACCESS_KEY|AWS_ACCESS_KEY_ID|GITHUB_TOKEN|GH_TOKEN|GITLAB_TOKEN|NPM_TOKEN|DOCKER_PASSWORD|API_KEY|SECRET_KEY|PRIVATE_KEY|DATABASE_URL|SLACK_TOKEN|DISCORD_TOKEN)'
 points = 55
 hook_only = true
@@ -655,6 +709,7 @@ override_gate = false
 # Shell obfuscation
 [[pkgbuild_analysis]]
 id = "P-IFS-OBFUSCATION"
+publish = "held"
 pattern = '\$\{?IFS\}?'
 points = 60
 description = "$IFS variable used as command separator (shell obfuscation)"
@@ -664,6 +719,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[pkgbuild_analysis]]
 id = "P-ANSI-C-HEX"
+publish = "held"
 pattern = '''\$'\\x[0-9a-fA-F]{2}'''
 points = 65
 description = "ANSI-C hex quoting to hide command strings"
@@ -671,6 +727,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-ROT13"
+publish = "held"
 pattern = '\btr\s.*n-za-m'
 points = 60
 description = "ROT13 encoding/decoding (payload obfuscation)"
@@ -678,6 +735,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-OCTAL-ENCODE"
+publish = "held"
 # Three octal escapes anywhere after printf matched every ANSI colour (`\033[1;31m`), terminal
 # control sequence (`\033]7;`, `\033[?1049h`), file magic (`\377\330\377\340`), NUL-separated
 # records (`\000`) and UTF-8 bytes (`\342\227\217`). The 2026-10 audit found all 80 withdrawn lines
@@ -691,6 +749,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-REV-EXEC"
+publish = "held"
 # `rev` had no left boundary, so `prev || ...`, `sha256(prev || ':' || sha)` (Italian docs) and
 # `prev is not None:  # echo 'git push' | sh` matched; `.*` ran the length of a minified line. The
 # rule now needs rev as a command (line start, after `;` `&` `|` `(` `$(` or a backquote) and a pipe
@@ -704,6 +763,7 @@ override_gate = false
 # Reverse shells - additional languages
 [[pkgbuild_analysis]]
 id = "P-REVSHELL-PERL"
+publish = "held"
 # Spans bounded to one line and a few hundred characters (2026-10 audit: `.*` crossed whole
 # minified bundles).
 pattern = '\bperl[ \t][^\n]{0,200}?Socket[^\n]{0,300}?connect|\bperl[ \t][^\n]{0,200}?INET[^\n]{0,300}?exec'
@@ -713,6 +773,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-REVSHELL-RUBY"
+publish = "held"
 pattern = 'ruby\s.*TCPSocket'
 points = 85
 description = "Ruby reverse shell (TCPSocket)"
@@ -720,6 +781,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-REVSHELL-AWK"
+publish = "held"
 pattern = 'awk\s.*/inet/tcp'
 points = 85
 description = "Awk reverse shell (/inet/tcp)"
@@ -727,6 +789,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-REVSHELL-LUA"
+publish = "held"
 # `lua.*socket.*connect` had no word boundary and no call: "Callback function evaluated when new
 # websocket connection was established" matched (2026-10 audit). Now `\blua\b`, bounded spans,
 # and a `socket.tcp` or a `:connect(`/`.connect(` call.
@@ -737,6 +800,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-REVSHELL-PHP"
+publish = "held"
 pattern = 'php\s.*fsockopen|php.*socket_connect'
 points = 85
 description = "PHP reverse shell (fsockopen/socket_connect)"
@@ -745,6 +809,7 @@ override_gate = true
 # Download-and-execute variants
 [[pkgbuild_analysis]]
 id = "P-DECOMPRESS-EXEC"
+publish = "held"
 pattern = '(bunzip2|bzcat|xzcat|unxz|lzcat|zstdcat|lz4cat)\s.*\|\s*(ba)?sh'
 points = 70
 description = "Decompressed payload piped to shell"
@@ -752,6 +817,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-PROC-SUB-DOWNLOAD"
+publish = "held"
 pattern = '<\(\s*(curl|wget)\s'
 points = 75
 description = "Process substitution with download command"
@@ -759,6 +825,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-RUBY-EXEC-URL"
+publish = "held"
 file_exts = [".rb", ".gemspec", ".rake", "rakefile", "gemfile"]
 pattern = 'ruby.*(Net::HTTP|open-uri|URI\.open).*(eval|exec|system)|ruby.*(eval|exec|system).*(Net::HTTP|open-uri|URI\.open)'
 points = 85
@@ -767,6 +834,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-PERL-EXEC-URL"
+publish = "held"
 pattern = 'perl.*LWP.*(system|exec)|perl.*HTTP::Tiny.*(system|exec)'
 points = 85
 description = "Perl fetch-and-execute (LWP/HTTP::Tiny + system/exec)"
@@ -774,6 +842,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-DEV-UDP"
+publish = "held"
 # Same shape as P-REVSHELL-DEVTCP: a shell fd redirect into /dev/udp/<host>, and a line whose every
 # host is loopback (statsd `> /dev/udp/127.0.0.1/8125`) is suppressed. Replay: withdrawn 27 -> 2;
 # verified-malware lines 5 -> 5.
@@ -785,6 +854,7 @@ override_gate = true
 # Encoding bypasses
 [[pkgbuild_analysis]]
 id = "P-BASE32"
+publish = "held"
 pattern = 'base32[ \t]+(?:\S+[ \t]+)*?(?:-d|--decode)\b'
 points = 60
 description = "Base32 decoding (payload hiding)"
@@ -792,6 +862,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-OPENSSL-DECRYPT"
+publish = "held"
 pattern = 'openssl\s+(enc|aes-256-cbc|des|bf)\s.*-d'
 points = 65
 description = "OpenSSL decryption (encrypted payload)"
@@ -799,6 +870,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-TELNET-PIPE"
+publish = "held"
 pattern = 'telnet\s+\S+\s+\d+\s*\|'
 points = 70
 description = "Telnet connection piped to command"
@@ -807,6 +879,7 @@ override_gate = false
 # Persistence mechanisms
 [[pkgbuild_analysis]]
 id = "P-XDG-AUTOSTART"
+publish = "held"
 # A write into the directory, not its name. The bare path matched persistence deny-lists
 # (`".config/autostart", ".config/systemd/user"`), detector regexes, docs ("creates an XDG autostart
 # entry in `~/.config/autostart/`"), `os.path.expanduser("~/.config/autostart")` and `mkdir -p`.
@@ -820,6 +893,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-SYSTEMD-USER"
+publish = "held"
 pattern = '\.config/systemd/user/'
 points = 50
 description = "Systemd user service creation (no root required)"
@@ -829,6 +903,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[pkgbuild_analysis]]
 id = "P-UDEV-RULE"
+publish = "held"
 # A udev rule that runs something. Hardware tools install permission rules (`SUBSYSTEM=="usb",
 # MODE="0666"` piped to `sudo tee /etc/udev/rules.d/99-x.rules`), name the path in constants and
 # say so in docs; none of that executes a program. Udev persistence is a rule with `RUN+=`. The rule
@@ -841,6 +916,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-AT-JOB"
+publish = "held"
 # `at` must be in command position. `\bat\s+` matched the English preposition, so
 # prose scheduled nothing and still scored 60 points. Measured on production
 # 2026-08-08: the rule appeared in 1,279 malware mints across nine ecosystems and
@@ -868,6 +944,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-PROMPT-COMMAND"
+publish = "held"
 # Shell integration is a feature: terminals, prompt tools and agent shells print or source a
 # `PROMPT_COMMAND="__x_precmd${PROMPT_COMMAND:+;$PROMPT_COMMAND}"` hook, and pty drivers clear it
 # (`export PS1= PROMPT_COMMAND=`). The 2026-10 audit found 76 of 77 withdrawn lines firing on the
@@ -883,6 +960,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-BASH-LOGOUT"
+publish = "held"
 pattern = '\.bash_logout'
 points = 55
 description = ".bash_logout modification (runs on session exit)"
@@ -891,6 +969,7 @@ override_gate = false
 # Privilege escalation
 [[pkgbuild_analysis]]
 id = "P-SUDOERS-MOD"
+publish = "held"
 # Writes only. The 2026-10 audit replayed 250 withdrawn lines and 241 fired on the bare path: path
 # deny-lists, `re.compile(r'^/etc/sudoers')`, `grep -v '^#' /etc/sudoers` read-only probes and docs.
 # The rule now needs a write on the same line: a `>`/`>>`/`tee` redirect into it, cp/mv/install/ln/
@@ -905,6 +984,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-POLKIT-RULE"
+publish = "held"
 pattern = '/etc/polkit-1/rules\.d/'
 points = 55
 description = "Polkit rule creation"
@@ -912,6 +992,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-SETCAP"
+publish = "held"
 pattern = 'setcap\s+cap_'
 points = 65
 description = "Linux capability manipulation"
@@ -920,6 +1001,7 @@ override_gate = false
 # Anti-forensics
 [[pkgbuild_analysis]]
 id = "P-HISTORY-CLEAR"
+publish = "held"
 # Clearing the user's history, not keeping a driven shell out of it. Terminal, pty and agent tools
 # start their own shells with `HISTFILE=/dev/null`, `unset HISTFILE; stty -echo` or `set +o
 # history` so the commands they type never reach the user's history file; detectors list
@@ -937,6 +1019,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-LOG-CLEAR"
+publish = "held"
 # Writing a log is not clearing one. `>\s*/var/log/` matched every service that logs there
 # (`dockerd >/var/log/dockerd.log 2>&1 &`, `>> /var/log/cron.log 2>&1` in crontab lines, `2>
 # /var/log/x.err`) and launchd plists (`<string>/var/log/x.log</string>`); `rm` matched a tool
@@ -955,6 +1038,7 @@ override_gate = false
 # AUR-specific and other
 [[pkgbuild_analysis]]
 id = "P-PACMAN-HOOK"
+publish = "held"
 pattern = '/usr/share/libalpm/hooks/|/etc/pacman\.d/hooks/'
 points = 50
 description = "Pacman hook creation (unusual for AUR packages)"
@@ -962,6 +1046,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-DD-WRITE"
+publish = "held"
 pattern = '\bdd\s+.*of=/dev/'
 points = 70
 hook_only = true
@@ -970,6 +1055,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-ALIAS-OVERRIDE"
+publish = "held"
 # Same shape as P-PROMPT-COMMAND: `alias ls='ls --color=auto'` in a printed snippet, a test fixture
 # or a dotfile template is not an override of anyone's shell. The 2026-10 audit found all 16
 # withdrawn lines firing. The rule now needs the alias written into a shell rc file on the same line,
@@ -983,6 +1069,7 @@ override_gate = false
 # Install script patterns
 [[install_script_analysis]]
 id = "P-INSTALL-CURL"
+publish = "held"
 # `[ \t]`, not `\s`: `\s` also matched the newline after a module path, so four go mirrors of the curl
 # project itself (module github.com/curl/curl) were minted as malware. A command has its arguments on
 # the same line.
@@ -999,6 +1086,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-WGET"
+publish = "held"
 pattern = '(?:^|[^A-Za-z0-9_])wget[ \t]'
 points = 45
 description = "wget in install script (should not download during install)"
@@ -1006,6 +1094,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-PIPE-SHELL"
+publish = "held"
 pattern = 'curl[^|\n]*\|\s*(ba)?sh|wget[^|\n]*\|\s*(ba)?sh'
 points = 90
 description = "Download-and-execute in install script"
@@ -1013,6 +1102,7 @@ override_gate = true
 
 [[install_script_analysis]]
 id = "P-INSTALL-PERSISTENCE"
+publish = "held"
 # `systemctl enable` is gone from this rule: a package that ships a service enables it
 # (post_install() { systemctl enable --now foo.service }), and 211 AUR advisories rested on echoed
 # hints and a package enabling its own unit. Cron persistence is what remains; a hostile unit is
@@ -1028,6 +1118,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-PROFILE-MOD"
+publish = "held"
 pattern = '>>?\s*~/\.(bashrc|zshrc|profile)'
 points = 55
 description = "Shell profile modification in install script"
@@ -1035,6 +1126,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-SSH-ACCESS"
+publish = "held"
 pattern = '~/\.ssh/|/home/[^/]+/\.ssh/'
 points = 80
 description = "Accessing SSH keys from install script"
@@ -1042,6 +1134,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-BROWSER-DATA"
+publish = "held"
 pattern = '\.(mozilla|config/chromium|config/google-chrome|config/BraveSoftware)/'
 points = 75
 description = "Accessing browser profile data from install script"
@@ -1049,6 +1142,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-GPG-ACCESS"
+publish = "held"
 pattern = '~/\.gnupg/|/home/[^/]+/\.gnupg/'
 points = 70
 description = "Accessing GPG keyring from install script"
@@ -1056,6 +1150,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-PASSWD-READ"
+publish = "held"
 pattern = '/etc/(passwd|shadow)'
 points = 65
 description = "Reading system password files from install script"
@@ -1063,6 +1158,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-BASE64"
+publish = "held"
 pattern = 'base64\s+(\S+\s+)*(-d|--decode)'
 points = 65
 description = "Base64 decoding in install script (possible payload hiding)"
@@ -1070,6 +1166,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-EVAL"
+publish = "held"
 # `eval` must be the shell builtin, not the tail of a word or a flag: `retrieval "$x"`,
 # `octave ... --eval "$*"` and `node --eval "..."` (an npm hook running inline JavaScript, which
 # the P-NPM-HOOK-NODE-EVAL rules judge) all matched. The 2026-10 audit found all 26 withdrawn lines
@@ -1083,6 +1180,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-NOHUP"
+publish = "held"
 # Same shape as P-NOHUP-BACKGROUND (see there): the nohup body must carry a network or payload sign
 # and the `&` must background. Both verified-malware lines (`nohup /tmp/systemd-helper > /dev/null
 # 2>&1 &`) still fire.
@@ -1093,6 +1191,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-TMP-EXEC"
+publish = "held"
 pattern = '(chmod\s+(-\S+\s+)*\+x\s+/tmp/|>\s*/tmp/\S+\s*[;&|]+\s*(ba)?sh\s+/tmp/)'
 points = 80
 description = "Executing from /tmp in install script"
@@ -1100,6 +1199,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-CHMOD-EXEC"
+publish = "held"
 pattern = 'chmod\s+(-\S+\s+)*\+x\s+\S+\s*[;&|]+\s*\./'
 points = 80
 description = "chmod +x followed by execution in install script"
@@ -1107,6 +1207,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-PYTHON-EXEC"
+publish = "held"
 pattern = 'exec\s*\(\s*(urlopen|requests\.get|urllib)'
 points = 90
 description = "Python fetch-and-execute in install script"
@@ -1114,6 +1215,7 @@ override_gate = true
 
 [[install_script_analysis]]
 id = "P-INSTALL-DEVNULL-BG"
+publish = "held"
 # Same fix as P-DEVNULL-BACKGROUND: `command -v curl >/dev/null 2>&1 &&` (a presence probe, the CRAN
 # audit finding) has no backgrounding `&`.
 pattern = '\b(?:curl|wget|python[23]?|bash|sh)\s[^\n]*>\s*/dev/null[^\n]*[^>&]&(?:[^&>]|$)'
@@ -1123,6 +1225,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-MINER"
+publish = "held"
 pattern = '(xmrig|cpuminer|minerd|ethminer|stratum\+[a-z]+://)'
 points = 85
 description = "Cryptocurrency mining references in install script"
@@ -1130,6 +1233,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-KERNEL-MOD"
+publish = "held"
 pattern = '(insmod|modprobe)\s+[^-]'
 points = 70
 description = "Kernel module loading in install script"
@@ -1137,6 +1241,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-ENV-TOKENS"
+publish = "held"
 pattern = '\$(AWS_SECRET_ACCESS_KEY|AWS_ACCESS_KEY_ID|GITHUB_TOKEN|GH_TOKEN|GITLAB_TOKEN|NPM_TOKEN|DOCKER_PASSWORD|API_KEY|SECRET_KEY|PRIVATE_KEY|SLACK_TOKEN|DISCORD_TOKEN)'
 points = 65
 description = "Accessing sensitive environment variables in install script"
@@ -1144,6 +1249,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-IFS"
+publish = "held"
 pattern = '\$\{?IFS\}?'
 points = 65
 description = "$IFS used in install script (obfuscation)"
@@ -1151,6 +1257,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-ANSI-C-HEX"
+publish = "held"
 pattern = '''\$'\\x[0-9a-fA-F]{2}'''
 points = 70
 description = "ANSI-C hex quoting in install script"
@@ -1158,6 +1265,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-ROT13"
+publish = "held"
 pattern = '\btr\s.*n-za-m'
 points = 65
 description = "ROT13 encoding in install script"
@@ -1165,6 +1273,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-HISTORY-CLEAR"
+publish = "held"
 pattern = 'unset\s+HISTFILE|HISTFILE=/dev/null|history\s+-c|set\s+\+o\s+history'
 points = 75
 description = "Shell history clearing in install script"
@@ -1172,6 +1281,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-LOG-CLEAR"
+publish = "held"
 pattern = '\brm\s+(-\S+\s+)*/var/log|truncate\s+.*\s+/var/log|>\s*/var/log/'
 points = 80
 description = "Log clearing in install script"
@@ -1179,6 +1289,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-SUDOERS-MOD"
+publish = "held"
 pattern = '/etc/sudoers'
 points = 80
 description = "Sudoers access in install script"
@@ -1186,6 +1297,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-PROMPT-COMMAND"
+publish = "held"
 pattern = 'PROMPT_COMMAND\s*='
 points = 70
 description = "PROMPT_COMMAND injection from install script"
@@ -1193,6 +1305,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-INSTALL-XDG-AUTOSTART"
+publish = "held"
 pattern = '\.config/autostart'
 points = 60
 description = "XDG autostart creation from install script"
@@ -1201,6 +1314,7 @@ override_gate = false
 # Source URL patterns
 [[source_url_analysis]]
 id = "P-RAW-IP-URL"
+publish = "held"
 # The regex stays broad on purpose. A raw-IP URL is only indicative when the address
 # is ROUTABLE — http://127.0.0.1, http://0.0.0.0, http://192.168.x.x and the
 # RFC-5737 documentation blocks are ordinary source, and this rule carried 742 mints
@@ -1216,6 +1330,7 @@ pkgbuild_only = true
 
 [[source_url_analysis]]
 id = "P-URL-SHORTENER"
+publish = "held"
 # The source form: a short URL as a whole item of a source array (`source=("x::https://bit.ly/y")`,
 # or alone on its line inside one). The fetch form is the pkgbuild_analysis rule's.
 pattern = '(?m)^[ \t]*(?:source(?:_\w+)?=\([ \t]*)?["\x27]?(?:[\w.+-]+::)?(?:https?|ftp)://(?:www\.)?(?:bit\.ly|tinyurl\.com|t\.co|is\.gd|v\.gd|short\.io)/[^\s"\x27]+["\x27]?[ \t]*\)?[ \t]*$'
@@ -1227,6 +1342,7 @@ override_gate = false
 
 [[source_url_analysis]]
 id = "P-DISCORD-WEBHOOK"
+publish = "held"
 pattern = 'discord(?:app)?\.com/api/webhooks/[0-9]{17,20}/[A-Za-z0-9_-]{50,}'
 points = 70
 description = "Discord webhook URL (data exfiltration channel)"
@@ -1234,6 +1350,7 @@ override_gate = false
 
 [[source_url_analysis]]
 id = "P-PASTEBIN"
+publish = "held"
 # A paste, not the site. The bare `host/` matched `https://pastebin.com/` in link lists, user and
 # avatar pages (`/u/{username}`, `/i/guest.png`), `"pastebin.com/" in url` checks, a `homepage`
 # field, and placeholder pastes in detector tests (`/raw/x`, `/abc`, `/raw/abc123`,
@@ -1249,6 +1366,7 @@ override_gate = false
 
 [[source_url_analysis]]
 id = "P-TRYCLOUDFLARE"
+publish = "held"
 # A Cloudflare quick tunnel: a throwaway public URL onto a machine the author runs, with no account
 # behind it. metrics-probe-9b4c beacons to one from its npm hook file. hook_only: tunnel and dev-server
 # tools (project-away, dev-link-mcp, tunnelmate-cli) print and parse these hosts at runtime.
@@ -1260,6 +1378,7 @@ hook_only = true
 
 [[source_url_analysis]]
 id = "P-DYNAMIC-DNS"
+publish = "held"
 pattern = '(duckdns\.org|no-ip\.com|ddns\.net|dynu\.com)/'
 points = 55
 description = "Source uses dynamic DNS (common in C2 infrastructure)"
@@ -1267,6 +1386,7 @@ override_gate = false
 
 [[source_url_analysis]]
 id = "P-TELEGRAM-BOT"
+publish = "held"
 # hook_only: a Telegram client library, a bot framework and a notifier all name this URL.
 # 11 of 267 pypi packages carrying it are OpenSSF-confirmed (4.1%); the hostile shape is a bot
 # TOKEN written into the source, which P-TELEGRAM-BOT-TOKEN below keeps as evidence.
@@ -1282,6 +1402,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub", "he
 
 [[source_url_analysis]]
 id = "P-TELEGRAM-BOT-TOKEN"
+publish = "held"
 # A literal bot token (<8-10 digit bot id>:<35 chars>) in the URL is a hard-coded exfiltration
 # credential: the author of a library never ships their own token, a malware author does.
 # The documentation example (123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11) is excluded by the
@@ -1300,6 +1421,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[source_url_analysis]]
 id = "P-TUNNEL-SERVICE"
+publish = "held"
 pattern = '(ngrok\.io|serveo\.net|localtunnel\.me|localhost\.run)/'
 points = 55
 description = "Tunnel service URL (obfuscated endpoint)"
@@ -1309,6 +1431,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[source_url_analysis]]
 id = "P-HTTP-SOURCE"
+publish = "held"
 pattern = 'http://[^$\s]'
 points = 15
 description = "Plain HTTP source URL (no TLS, MITM risk)"
@@ -1317,6 +1440,7 @@ pkgbuild_only = true
 
 [[source_url_analysis]]
 id = "P-FILEHOST-SOURCE"
+publish = "held"
 # Host boundaries on both sides. Without them `profile.iothings.site` contained file.io,
 # `state_transfer.shallow_clone` contained transfer.sh and `wsidicom.file.io.frame_index` was a hit:
 # 10 pypi and 4 pub.dev advisories were still resting on such lines.
@@ -1342,6 +1466,7 @@ override_gate = false
 
 [[source_url_analysis]]
 id = "P-MEGA-SOURCE"
+publish = "held"
 pattern = '(mega\.nz|mega\.co\.nz)/'
 points = 40
 description = "Source from MEGA file hosting (encrypted, unverifiable)"
@@ -1359,6 +1484,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-REVSHELL-NODE"
+publish = "held"
 # `.*` spanned whole minified bundles (a CDP relay source string matched; 2026-10 audit). Spans are
 # now bounded to one line and a few hundred characters. A bare `require('net').connect(port, host)`
 # still fires: the hook-context tests treat it as an outbound socket from runtime source.
@@ -1369,6 +1495,7 @@ override_gate = true
 
 [[gtfobins_analysis]]
 id = "G-REVSHELL-JULIA"
+publish = "held"
 pattern = 'julia\s+.*TCPSocket|julia\s+.*Sockets\.\s*connect'
 points = 85
 description = "Julia reverse shell (TCPSocket)"
@@ -1376,6 +1503,7 @@ override_gate = true
 
 [[gtfobins_analysis]]
 id = "G-REVSHELL-TCLSH"
+publish = "held"
 # "wish" is an English word and `.*` spanned whole lines (2026-10 audit). Now a Tcl `[socket ...]`
 # command on the same line as tclsh/wish, either order, bounded.
 pattern = '\b(?:tclsh|wish)\b[^\n]{0,200}?\[\s*socket[ \t]|\[\s*socket[ \t][^\n]{0,300}?\|[ \t]*(?:tclsh|wish)\b'
@@ -1385,6 +1513,7 @@ override_gate = true
 
 [[gtfobins_analysis]]
 id = "G-REVSHELL-JJS"
+publish = "held"
 pattern = '(jjs|jrunscript|jshell)\s.*Runtime\s*\.\s*getRuntime.*exec'
 points = 85
 description = "Java Nashorn/JShell reverse shell (Runtime.exec)"
@@ -1392,6 +1521,7 @@ override_gate = true
 
 [[gtfobins_analysis]]
 id = "G-REVSHELL-KSH"
+publish = "held"
 pattern = 'ksh\s.*(/dev/tcp/|/dev/udp/)'
 points = 85
 description = "Ksh reverse shell via /dev/tcp or /dev/udp"
@@ -1399,6 +1529,7 @@ override_gate = true
 
 [[gtfobins_analysis]]
 id = "G-REVSHELL-GDB"
+publish = "held"
 pattern = 'gdb\s.*-ex\s.*python.*import\s+(socket|subprocess|os)'
 points = 85
 description = "GDB reverse shell via embedded Python"
@@ -1406,6 +1537,7 @@ override_gate = true
 
 [[gtfobins_analysis]]
 id = "G-REVSHELL-GO"
+publish = "held"
 pattern = '\bgo\s+run\s.*net\.Dial'
 points = 80
 description = "Go reverse shell (net.Dial)"
@@ -1415,6 +1547,7 @@ override_gate = true
 
 [[gtfobins_analysis]]
 id = "G-BINDSHELL-SOCAT"
+publish = "held"
 pattern = 'socat\s.*LISTEN.*EXEC|socat\s.*EXEC.*LISTEN'
 points = 85
 description = "Socat bind shell (LISTEN + EXEC)"
@@ -1422,6 +1555,7 @@ override_gate = true
 
 [[gtfobins_analysis]]
 id = "G-BINDSHELL-NC"
+publish = "held"
 pattern = '\b(nc|ncat)\s+.*-l\s.*(-e|-c)\s|\b(nc|ncat)\s+.*(-e|-c)\s.*-l'
 points = 90
 description = "Netcat bind shell (listen + exec)"
@@ -1431,6 +1565,7 @@ override_gate = true
 
 [[gtfobins_analysis]]
 id = "G-PIPE-NODE"
+publish = "held"
 pattern = '(curl|wget)\s[^|\n]*\|\s*node\b'
 points = 90
 description = "Download piped to Node.js interpreter"
@@ -1440,6 +1575,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[gtfobins_analysis]]
 id = "G-PIPE-RUBY"
+publish = "held"
 pattern = '(curl|wget)\s[^|\n]*\|\s*ruby\b'
 points = 90
 description = "Download piped to Ruby interpreter"
@@ -1449,6 +1585,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[gtfobins_analysis]]
 id = "G-PIPE-PHP"
+publish = "held"
 pattern = '(curl|wget)\s[^|\n]*\|\s*php\b'
 points = 90
 description = "Download piped to PHP interpreter"
@@ -1458,6 +1595,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[gtfobins_analysis]]
 id = "G-PIPE-LUA"
+publish = "held"
 pattern = '(curl|wget)\s[^|\n]*\|\s*lua\b'
 points = 90
 description = "Download piped to Lua interpreter"
@@ -1467,6 +1605,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[gtfobins_analysis]]
 id = "G-PIPE-TCLSH"
+publish = "held"
 pattern = '(curl|wget)\s[^|\n]*\|\s*(tclsh|wish)\b'
 points = 90
 description = "Download piped to Tcl interpreter"
@@ -1476,6 +1615,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[gtfobins_analysis]]
 id = "G-PIPE-RSCRIPT"
+publish = "held"
 pattern = '(curl|wget)\s[^|\n]*\|\s*Rscript\b'
 points = 90
 description = "Download piped to R interpreter"
@@ -1485,6 +1625,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[gtfobins_analysis]]
 id = "G-PIPE-JULIA"
+publish = "held"
 pattern = '(curl|wget)\s[^|\n]*\|\s*julia\b'
 points = 90
 description = "Download piped to Julia interpreter"
@@ -1494,6 +1635,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[gtfobins_analysis]]
 id = "G-PIPE-AWK"
+publish = "held"
 pattern = '(curl|wget)\s[^|\n]*\|\s*(g?awk|mawk|nawk)\b'
 points = 85
 description = "Download piped to Awk interpreter"
@@ -1503,6 +1645,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[gtfobins_analysis]]
 id = "G-PIPE-JJS"
+publish = "held"
 pattern = '(curl|wget)\s[^|\n]*\|\s*(jjs|jrunscript|jshell)\b'
 points = 90
 description = "Download piped to Java Nashorn/JShell"
@@ -1512,6 +1655,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[gtfobins_analysis]]
 id = "G-PIPE-KSH"
+publish = "held"
 pattern = '(curl|wget)\s[^|\n]*\|\s*ksh\b'
 points = 90
 description = "Download piped to Ksh shell"
@@ -1521,6 +1665,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[gtfobins_analysis]]
 id = "G-PIPE-CSH"
+publish = "held"
 pattern = '(curl|wget)\s[^|\n]*\|\s*(csh|tcsh)\b'
 points = 90
 description = "Download piped to C shell"
@@ -1530,6 +1675,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[gtfobins_analysis]]
 id = "G-PIPE-ZSH"
+publish = "held"
 pattern = '(curl|wget)\s[^|\n]*\|\s*zsh\b'
 points = 90
 description = "Download piped to Zsh shell"
@@ -1539,6 +1685,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[gtfobins_analysis]]
 id = "G-PIPE-FISH"
+publish = "held"
 pattern = '(curl|wget)\s[^|\n]*\|\s*fish\b'
 points = 90
 description = "Download piped to Fish shell"
@@ -1548,6 +1695,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[gtfobins_analysis]]
 id = "G-PIPE-DASH"
+publish = "held"
 pattern = '(curl|wget)\s[^|\n]*\|\s*dash\b'
 points = 90
 description = "Download piped to Dash shell"
@@ -1557,6 +1705,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[gtfobins_analysis]]
 id = "G-ALT-PIPE-SHELL"
+publish = "held"
 pattern = '(aria2c|lwp-download|lwp-request|finger|whois|tftp|smbclient)\s[^|\n]*\|\s*(ba)?sh\b'
 points = 90
 description = "Alternative downloader piped to shell"
@@ -1566,6 +1715,7 @@ override_gate = true
 
 [[gtfobins_analysis]]
 id = "G-TAR-CHECKPOINT"
+publish = "held"
 pattern = 'tar\s.*--checkpoint-action\s*=\s*exec'
 points = 85
 description = "tar --checkpoint-action=exec (arbitrary command execution)"
@@ -1573,6 +1723,7 @@ override_gate = true
 
 [[gtfobins_analysis]]
 id = "G-ZIP-EXEC"
+publish = "held"
 pattern = '\bzip\s.*-TT\s'
 points = 75
 description = "zip -TT command execution"
@@ -1580,6 +1731,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-GDB-EXEC"
+publish = "held"
 pattern = 'gdb\s.*(-batch|--batch)\s'
 points = 55
 description = "GDB batch mode execution (can run arbitrary commands)"
@@ -1587,6 +1739,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-VIM-SHELL"
+publish = "held"
 # Bounded to one line (2026-10 audit: `\s+.*` crossed lines, and "view"/"ex" ended other words).
 pattern = '\b(?:vi|vim|nvim|rvim|vimdiff|view|ex)[ \t]+[^\n]{0,100}?-c[ \t][^\n]{0,100}?[!:][ \t]*!'
 points = 70
@@ -1595,6 +1748,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-EXPECT-EXEC"
+publish = "held"
 pattern = 'expect\s+(-c\s|.*\bspawn\b)'
 points = 55
 description = "Expect spawn/command execution"
@@ -1602,6 +1756,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-NSENTER"
+publish = "held"
 pattern = 'nsenter\s.*(-t|--target)\s'
 points = 55
 # Container and network tooling builds `nsenter -t $TPID -n ip addr add ...` to configure a
@@ -1614,6 +1769,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-CAPSH"
+publish = "held"
 pattern = 'capsh\s+--\s'
 points = 60
 description = "capsh privilege escalation (capability shell)"
@@ -1621,6 +1777,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-UNSHARE"
+publish = "held"
 pattern = 'unshare\s.*\b(sh|bash|zsh|ksh|csh|dash|fish)\b'
 points = 55
 description = "unshare with shell execution (namespace escape)"
@@ -1628,6 +1785,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-NMAP-SCRIPT"
+publish = "held"
 pattern = 'nmap\s.*--script\s*='
 points = 55
 description = "Nmap scripting engine (can execute arbitrary Lua code)"
@@ -1635,6 +1793,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-SSH-PROXYCOMMAND"
+publish = "held"
 pattern = 'ssh\s.*-o\s*ProxyCommand'
 points = 50
 description = "SSH ProxyCommand (arbitrary command execution on connect)"
@@ -1642,6 +1801,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-PKEXEC"
+publish = "held"
 # The GTFOBins shape is a root shell: `pkexec /bin/sh`, `pkexec bash -i`. The word matched AUR
 # optdepends text ('polkit: pkexec fallback'), privilege-helper calls (`pkexec apt-get install`,
 # `Exec=pkexec <helper>`), error strings, `shutil.which("pkexec")` and detector tables (`"pkexec
@@ -1655,6 +1815,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-EMACS-EXEC"
+publish = "held"
 pattern = 'emacs\s.*--eval.*shell-command|emacs\s.*-batch.*--eval'
 points = 55
 description = "Emacs batch mode shell command execution"
@@ -1662,6 +1823,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-RLWRAP-SHELL"
+publish = "held"
 pattern = 'rlwrap\s+.*(nc|ncat|socat|bash|sh|python|perl|ruby|php)\b'
 points = 60
 description = "rlwrap wrapping shell/network tool (interactive reverse shell)"
@@ -1669,6 +1831,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-SQLITE-EXEC"
+publish = "held"
 pattern = 'sqlite3\s.*\.(shell|system)\b'
 points = 55
 description = "SQLite3 .shell/.system command execution"
@@ -1676,6 +1839,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-SCREEN-EXEC"
+publish = "held"
 pattern = 'screen\s.*-X\s+stuff'
 points = 55
 description = "GNU Screen keystroke injection (-X stuff)"
@@ -1683,6 +1847,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-TMUX-SEND"
+publish = "held"
 pattern = 'tmux\s.*(send-keys|send)\s'
 points = 50
 description = "tmux send-keys command injection"
@@ -1692,6 +1857,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[gtfobins_analysis]]
 id = "G-BUSYBOX-SHELL"
+publish = "held"
 # `busybox sh -c 'echo x'` in a container, `busybox nc -z -w 2 127.0.0.1 80` health checks and
 # prose ("busybox sh ignores SIGTERM") matched, and `\s` joined lines: the 2026-10 audit found all
 # 13 withdrawn lines firing. Now the shell shape on one line: `busybox nc ... -e`, `busybox telnetd
@@ -1704,6 +1870,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-DOAS"
+publish = "held"
 # Same shape as G-PKEXEC. `doas\s` had no left boundary (`ordered_tdoas = np.roll(...)`,
 # `model_add_doas`, "doas not contain") and matched every command-guard test (`"doas rm -rf /"`,
 # `analyze_command("doas ls /root")`) and the word in prose. The 2026-10 audit found 46 of 54
@@ -1717,6 +1884,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-CHROOT-SHELL"
+publish = "held"
 pattern = 'chroot\s+\S+\s+(/bin/)?(sh|bash|zsh)\b'
 points = 50
 description = "chroot with shell execution"
@@ -1724,6 +1892,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-DOCKER-RUN"
+publish = "held"
 pattern = '(docker|podman)\s+run\s.*(-v|--volume|--mount)\s'
 points = 50
 description = "Docker/Podman run with volume mount (host filesystem access)"
@@ -1732,6 +1901,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-SYSTEMD-RUN"
+publish = "held"
 # systemd-run is how sandboxes and build tools get a cgroup (`systemd-run --user --scope -p
 # MemoryMax=...`), and the name fills their docs, errors and skip messages. The 2026-10 audit found
 # 59 of 67 withdrawn lines firing on the word. The GTFOBins shape is a shell or a payload in the
@@ -1745,6 +1915,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-STRACE-EXEC"
+publish = "held"
 pattern = 'strace\s.*-o\s*/dev/null\s'
 points = 50
 description = "strace with output to /dev/null (hidden command execution)"
@@ -1752,6 +1923,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-SCRIPT-EXEC"
+publish = "held"
 pattern = 'script\s+(-c|--command)\s'
 points = 45
 description = "script -c command execution"
@@ -1759,6 +1931,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-FLOCK-EXEC"
+publish = "held"
 pattern = 'flock\s+\S+\s+(sh|bash|python|perl|ruby|php|curl|wget)\b'
 points = 50
 description = "flock lock file with suspicious command execution"
@@ -1768,6 +1941,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-DOWNLOAD-ARIA2C"
+publish = "held"
 pattern = 'aria2c\s'
 points = 40
 description = "aria2c download utility (alternative to curl/wget)"
@@ -1776,6 +1950,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-DOWNLOAD-LWP"
+publish = "held"
 pattern = '(lwp-download|lwp-request)\s'
 points = 45
 description = "Perl LWP download utility"
@@ -1784,6 +1959,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-DOWNLOAD-TFTP"
+publish = "held"
 pattern = 'tftp\s'
 points = 55
 description = "TFTP file transfer (unauthenticated, commonly abused)"
@@ -1792,6 +1968,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-DOWNLOAD-FINGER"
+publish = "held"
 pattern = 'finger\s+[^@\s]+@'
 points = 55
 description = "finger protocol data transfer (GTFOBins exfiltration technique)"
@@ -1799,6 +1976,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-DOWNLOAD-WHOIS"
+publish = "held"
 pattern = 'whois\s+-h\s+\S+\s+-p\s+\d+'
 points = 55
 description = "whois as data transfer channel (non-standard port)"
@@ -1806,6 +1984,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-DOWNLOAD-FTP"
+publish = "held"
 pattern = '\b(ftp|ncftp|lftp|psftp)\s+[^;|&\n]*(-i|-n|<<)'
 points = 40
 description = "Scripted FTP transfer (automated file download)"
@@ -1814,6 +1993,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-DOWNLOAD-SMBCLIENT"
+publish = "held"
 pattern = 'smbclient\s+//.*\s+-c\s'
 points = 50
 description = "SMB client scripted file transfer"
@@ -1822,6 +2002,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-DOWNLOAD-SCP"
+publish = "held"
 pattern = 'scp\s+[^;|&\n]*\S+@\S+:\S+'
 points = 35
 description = "SCP remote file copy"
@@ -1829,6 +2010,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-DOWNLOAD-RSYNC"
+publish = "held"
 pattern = 'rsync\s+[^;|&\n]*\S+@\S+:|rsync\s+[^;|&\n]*rsync://'
 points = 35
 description = "rsync from remote server"
@@ -1836,6 +2018,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-DOWNLOAD-NODE"
+publish = "held"
 # node inline that fetches over http(s); OR npx/npm-exec whose package-spec is a
 # remote URL/VCS shorthand — either in spec position (after optional boolean
 # flags) or as the value of a --package/-p selector. Bare `npx tsc`,
@@ -1850,6 +2033,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-NODE-INLINE"
+publish = "held"
 pattern = 'node\s+(-e|--eval)\s'
 points = 30
 description = "Node.js inline code execution (dual-use; corroboration only)"
@@ -1858,6 +2042,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-RUBY-INLINE"
+publish = "held"
 pattern = 'ruby\s+(-e)\s'
 points = 30
 description = "Ruby inline code execution (dual-use; corroboration only)"
@@ -1866,6 +2051,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-PHP-INLINE"
+publish = "held"
 pattern = 'php\s+(-r)\s'
 points = 30
 description = "PHP inline code execution (dual-use; corroboration only)"
@@ -1874,6 +2060,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-LUA-INLINE"
+publish = "held"
 pattern = 'lua\s+(-e)\s'
 points = 30
 description = "Lua inline code execution (dual-use; corroboration only)"
@@ -1882,6 +2069,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-R-INLINE"
+publish = "held"
 pattern = '(Rscript\s+-e|R\s+.*--vanilla\s+-e)\s'
 points = 30
 description = "R inline code execution (dual-use; corroboration only)"
@@ -1890,6 +2078,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-JULIA-INLINE"
+publish = "held"
 pattern = 'julia\s+(-e|--eval)\s'
 points = 30
 description = "Julia inline code execution (dual-use; corroboration only)"
@@ -1898,6 +2087,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-JAVA-INLINE"
+publish = "held"
 pattern = '(jjs|jshell|jrunscript)\s'
 points = 30
 description = "Java Nashorn/JShell inline execution (dual-use; corroboration only)"
@@ -1906,6 +2096,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-TCLSH-INLINE"
+publish = "held"
 pattern = '(tclsh|wish)\s+<<'
 points = 30
 description = "Tcl inline heredoc execution (dual-use; corroboration only)"
@@ -1914,6 +2105,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-GDB-PYTHON"
+publish = "held"
 # Bounded to one line (2026-10 audit).
 pattern = '\bgdb[ \t]+[^\n]{0,200}?-ex[ \t][^\n]{0,200}?\bpython\b'
 points = 55
@@ -1922,6 +2114,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-GNUPLOT-EXEC"
+publish = "held"
 pattern = 'gnuplot\s.*-e\s.*system\b'
 points = 55
 description = "gnuplot system() command execution"
@@ -1929,6 +2122,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-OCTAVE-EXEC"
+publish = "held"
 pattern = 'octave\s+.*--eval\s.*system\b'
 points = 55
 description = "GNU Octave system() command execution"
@@ -1936,6 +2130,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-GUILE-EXEC"
+publish = "held"
 pattern = 'guile\s.*-c\s.*system\b'
 points = 55
 description = "Guile Scheme system() command execution"
@@ -1943,6 +2138,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-IRONSQL-EXEC"
+publish = "held"
 pattern = 'irb\s.*-r\s|irb\s.*-e\s'
 points = 30
 description = "Ruby IRB interactive session with code execution (dual-use; corroboration only)"
@@ -1953,6 +2149,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-LD-LIBRARY-PATH"
+publish = "held"
 pattern = 'LD_LIBRARY_PATH\s*='
 points = 50
 hook_only = true
@@ -1961,6 +2158,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-LDCONFIG-CUSTOM"
+publish = "held"
 pattern = 'ldconfig\s.*-f\s'
 points = 50
 description = "Custom ldconfig configuration (shared library path hijack)"
@@ -1970,6 +2168,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-TEE-SENSITIVE"
+publish = "held"
 pattern = 'tee\s+[^;|&\n]*(/etc/sudoers|/etc/passwd|/etc/shadow|/etc/cron|\.ssh/authorized_keys)'
 points = 75
 description = "tee writing to sensitive system file"
@@ -1977,6 +2176,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-CP-SENSITIVE"
+publish = "held"
 pattern = '\bcp\s+[^;|&\n]*/etc/(shadow|sudoers)|\bcp\s+[^;|&\n]*\.ssh/(id_rsa|id_ed25519|authorized_keys)'
 points = 65
 description = "Copying sensitive authentication files"
@@ -1986,6 +2186,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-BASENC-DECODE"
+publish = "held"
 # One command on one line (2026-10 audit: `\s+.*` joined the tool name to a `-d` lines later).
 pattern = '\b(?:basenc|base58|ascii85)[ \t]+[^\n|;&]{0,100}?(?:-d\b|--decode\b)'
 points = 55
@@ -1994,6 +2195,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-HPING-EXFIL"
+publish = "held"
 pattern = 'hping3\s'
 points = 60
 description = "hping3 packet crafting (data exfiltration / covert channel)"
@@ -2001,6 +2203,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-CANCEL-EXFIL"
+publish = "held"
 pattern = 'cancel\s.*-h\s+\S+\s.*-U\s'
 points = 55
 description = "CUPS cancel command data exfiltration"
@@ -2008,6 +2211,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-RESTIC-EXFIL"
+publish = "held"
 pattern = 'restic\s+.*backup\s'
 points = 45
 description = "restic backup to remote (potential data exfiltration)"
@@ -2018,6 +2222,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-REVSHELL-OPENSSL"
+publish = "held"
 pattern = 'openssl\s+s_server\s'
 points = 80
 description = "OpenSSL s_server (encrypted bind shell / C2 listener)"
@@ -2025,6 +2230,7 @@ override_gate = true
 
 [[gtfobins_analysis]]
 id = "G-BINDSHELL-GO"
+publish = "held"
 pattern = '\bgo\s+run\s.*net\.Listen'
 points = 75
 description = "Go bind shell (net.Listen)"
@@ -2032,6 +2238,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-BINDSHELL-LUA"
+publish = "held"
 pattern = 'lua\s.*socket\.bind|lua\s.*socket\.tcp\(\).*listen'
 points = 75
 description = "Lua bind shell (socket.bind)"
@@ -2039,6 +2246,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-BUSYBOX-WGET"
+publish = "held"
 pattern = 'busybox\s+wget\s'
 points = 50
 description = "Busybox wget alternative downloader"
@@ -2047,6 +2255,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-BUSYBOX-FTPD"
+publish = "held"
 pattern = 'busybox\s+ftpd\s'
 points = 70
 description = "Busybox ftpd (bind FTP server for exfiltration)"
@@ -2056,6 +2265,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-FIND-EXEC"
+publish = "held"
 # `find -exec sh -c '...'` is how build scripts loop over files: renaming .js to .cjs, ln -sf,
 # strip, terser, sed -i, `bash -n` syntax checks. The 2026-10 audit found 38 of 39 withdrawn lines
 # firing. The GTFOBins shape is the shell itself (`find . -exec /bin/sh -p \; -quit`): the rule now
@@ -2070,6 +2280,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-XARGS-SHELL"
+publish = "held"
 pattern = 'xargs\s+.*\b(sh|bash|dash|zsh|ksh)\b\s+-c\s'
 points = 60
 # `... | xargs -I{} sh -c '...'` is an ordinary shell idiom in a library's helper scripts, test
@@ -2081,6 +2292,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-SED-EXEC"
+publish = "held"
 pattern = "sed\\s+(-[neEi]+\\s+)?.*[0-9/]e[\\s;']"
 points = 65
 hook_only = true
@@ -2089,6 +2301,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-SPLIT-FILTER"
+publish = "held"
 pattern = 'split\s.*--filter\s*='
 points = 70
 description = "split --filter (executes command per output chunk)"
@@ -2096,6 +2309,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-CPIO-RSH"
+publish = "held"
 pattern = 'cpio\s.*--rsh-command\s'
 points = 70
 description = "cpio --rsh-command (arbitrary command execution)"
@@ -2103,6 +2317,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-DC-SHELL"
+publish = "held"
 # The GTFOBins form is `dc -e '!/bin/sh'`. `\bdc\s.*[!]` matched any "dc " with a "!" later on the line
 # (prose, comments, "DC ... !"): 0 of 37 npm and 0 of 20 pypi packages carrying it are OpenSSF-confirmed.
 pattern = '\bdc\s+-e\s+["\x27]?!'
@@ -2112,6 +2327,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-M4-EXEC"
+publish = "held"
 pattern = '\bm4\s.*esyscmd\b|\bm4\s.*syscmd\b'
 points = 60
 description = "m4 macro processor shell execution (esyscmd/syscmd)"
@@ -2119,6 +2335,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-IP-NETNS-EXEC"
+publish = "held"
 pattern = '\bip\s+netns\s+exec\s'
 points = 55
 description = "ip netns exec (namespace command execution)"
@@ -2126,6 +2343,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-GCC-WRAPPER"
+publish = "held"
 pattern = '(?:^|[^A-Za-z0-9_.+/-])(?:gcc|g\+\+)\s(?:[^\n]*\s)?-wrapper\s'
 points = 60
 description = "GCC -wrapper (arbitrary command execution via compiler)"
@@ -2133,6 +2351,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-CMAKE-EXEC"
+publish = "held"
 pattern = 'cmake\s.*-E\s+env\s|cmake\s.*execute_process'
 points = 50
 description = "CMake command execution (env wrapper or execute_process)"
@@ -2140,6 +2359,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-PSQL-SHELL"
+publish = "held"
 pattern = 'psql\s.*-c\s.*\\!'
 points = 60
 description = "PostgreSQL psql shell escape (\\!)"
@@ -2147,6 +2367,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-DOTNET-EXEC"
+publish = "held"
 pattern = 'dotnet\s+fsi\s|dotnet\s+script\s'
 points = 50
 description = ".NET F# interactive or dotnet-script execution"
@@ -2154,6 +2375,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-TCPDUMP-EXEC"
+publish = "held"
 pattern = 'tcpdump\s.*-z\s'
 points = 65
 description = "tcpdump -z post-rotation command execution"
@@ -2161,6 +2383,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-DOCKER-EXEC"
+publish = "held"
 pattern = '(docker|podman)\s+exec\s'
 points = 45
 description = "Docker/Podman exec into running container"
@@ -2169,6 +2392,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-DOCKER-CP"
+publish = "held"
 pattern = '(docker|podman)\s+cp\s'
 points = 40
 description = "Docker/Podman file copy (container boundary crossing)"
@@ -2177,6 +2401,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-NANO-SHELL"
+publish = "held"
 pattern = 'nano\s+-s\s'
 points = 55
 description = "nano -s spell checker shell command substitution"
@@ -2184,6 +2409,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-ED-SHELL"
+publish = "held"
 # Bounded to one line (2026-10 audit).
 pattern = '\bed[ \t]+[^\n]{0,100}?<<<[^\n]{0,100}?!'
 points = 55
@@ -2192,6 +2418,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-CODE-TUNNEL"
+publish = "held"
 # `code` had no left boundary, so "Couldn't decode tunnel secret" and "Decode tunnel server domain"
 # matched (2026-10 audit, 5 of 9 withdrawn lines). Word-bounded and on one line.
 pattern = '\bcode[ \t]+tunnel\b|\bcode[ \t]+[^\n]{0,200}?--remote-tunnel\b'
@@ -2203,6 +2430,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-DOWNLOAD-SFTP"
+publish = "held"
 pattern = 'sftp\s+[^;|&\n]*\S+@\S+'
 points = 35
 description = "SFTP remote file transfer"
@@ -2210,6 +2438,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-DOWNLOAD-SSHFS"
+publish = "held"
 pattern = 'sshfs\s'
 points = 45
 description = "SSHFS remote filesystem mount (remote file access)"
@@ -2220,6 +2449,7 @@ hook_only = true
 
 [[gtfobins_analysis]]
 id = "G-SSH-KEYGEN-LIB"
+publish = "held"
 pattern = 'ssh-keygen\s.*-D\s'
 points = 65
 description = "ssh-keygen -D shared library load (code injection)"
@@ -2227,6 +2457,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-MYSQL-LIB"
+publish = "held"
 pattern = 'mysql\s.*--default-auth\s*='
 points = 55
 description = "MySQL --default-auth shared library load"
@@ -2234,6 +2465,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-NGINX-LIB"
+publish = "held"
 pattern = 'nginx\s.*-g\s.*load_module\b'
 points = 55
 description = "nginx load_module (shared library injection)"
@@ -2243,6 +2475,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-CHATTR"
+publish = "held"
 pattern = 'chattr\s+\+i\s'
 points = 55
 description = "chattr +i makes files immutable (anti-removal persistence)"
@@ -2250,6 +2483,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-CHOWN-SENSITIVE"
+publish = "held"
 # Provisioning a user's own key (`chown git:git /home/git/.ssh/authorized_keys`) and restoring root
 # ownership (`chown root:root /etc/shadow`) matched: the 2026-10 audit found all 23 withdrawn lines
 # firing. The .ssh form now covers only /root/.ssh, and a line whose owner is root (or 0) is
@@ -2261,6 +2495,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-LN-SENSITIVE"
+publish = "held"
 pattern = '\bln\s+(-sf?|--symbolic)\s+[^;|&\n]*/etc/(sudoers|shadow|passwd)|\bln\s+(-sf?|--symbolic)\s+[^;|&\n]*\.ssh/'
 points = 60
 description = "Symlink attack on sensitive files"
@@ -2268,6 +2503,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-MOUNT-BIND"
+publish = "held"
 pattern = 'mount\s.*--bind\s|mount\s.*-o\s*bind'
 points = 55
 description = "Bind mount (filesystem overlay for privilege escalation)"
@@ -2277,6 +2513,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub"]
 
 [[gtfobins_analysis]]
 id = "G-INSTALL-SUID"
+publish = "held"
 pattern = 'install\s+.*-m\s*[2-7][0-7]{3}\s'
 points = 70
 description = "install with SUID/SGID mode bits"
@@ -2286,6 +2523,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-REDIS-WRITE"
+publish = "held"
 pattern = 'redis-cli\s.*config\s+set\s'
 points = 65
 description = "Redis config set (arbitrary file write via RDB dump)"
@@ -2293,6 +2531,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-GIT-EXTDIFF"
+publish = "held"
 pattern = 'GIT_EXTERNAL_DIFF\s*=|git\s.*--ext-diff\s*='
 points = 55
 description = "Git external diff command execution"
@@ -2300,6 +2539,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-IPTABLES-WRITE"
+publish = "held"
 pattern = 'iptables-save\s.*>\s'
 points = 40
 description = "iptables-save arbitrary file write"
@@ -2309,6 +2549,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-AB-EXFIL"
+publish = "held"
 # Bounded to one command (2026-10 audit: `\s+.*` crossed lines).
 pattern = '\bab[ \t]+[^\n|;&]{0,200}?-p[ \t]'
 points = 55
@@ -2317,6 +2558,7 @@ override_gate = false
 
 [[gtfobins_analysis]]
 id = "G-TAILSCALE-EXFIL"
+publish = "held"
 pattern = 'tailscale\s+file\s+cp\s'
 points = 55
 description = "Tailscale file copy (VPN-based data exfiltration)"
@@ -2332,6 +2574,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-JS-EVAL-DECODE"
+publish = "held"
 file_exts = [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"]
 pattern = 'eval\s*\(\s*(Buffer\.from|atob|globalThis\.atob|window\.atob)'
 points = 55
@@ -2340,6 +2583,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-JS-NEW-FUNCTION-DECODE"
+publish = "held"
 file_exts = [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"]
 pattern = 'new\s+Function\s*\(\s*(Buffer\.from|atob|globalThis\.atob)'
 points = 52
@@ -2348,6 +2592,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-JS-CHILDPROC-DECODE"
+publish = "held"
 file_exts = [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"]
 # A call, and a decode. `exec` matched inside `executable`, `execution` and `executor`, and
 # RegExp's `/re/.exec(Buffer.from(...))`; `execSync.mockReturnValue(Buffer.from(""))` and
@@ -2363,6 +2608,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-JS-ENV-EXFIL"
+publish = "held"
 file_exts = [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"]
 pattern = 'JSON\.stringify\s*\(\s*process\.env'
 points = 35
@@ -2371,6 +2617,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-JS-OBFUSCATOR-SIG"
+publish = "held"
 file_exts = [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"]
 pattern = '_0x[a-f0-9]{4,6}\s*[=\[(,]'
 points = 25
@@ -2379,6 +2626,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-JS-DYNAMIC-REQUIRE-NET"
+publish = "held"
 file_exts = [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"]
 pattern = 'require\s*\(\s*(atob|Buffer\.from)'
 points = 48
@@ -2387,6 +2635,7 @@ override_gate = true
 
 [[install_script_analysis]]
 id = "P-NPM-HOOK-NODE-EVAL"
+publish = "held"
 ecosystems = ["npm"]
 pattern = 'node\s+(--eval|-e)\b'
 points = 55
@@ -2404,6 +2653,7 @@ cvss = "CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L"
 # the query string is a dependency-confusion probe and is kept as malware on purpose.
 [[install_script_analysis]]
 id = "P-NPM-HOOK-NODE-EVAL-EXFIL"
+publish = "held"
 ecosystems = ["npm"]
 pattern = 'node\s+(--eval|-e)\b[^\n]*((require\(["\x27](https?|net|dgram)["\x27]\)|\bfetch\s*\()[^\n]*(os\.hostname|userInfo\(\)|npm_config_|process\.env|os\.homedir)|(os\.hostname|userInfo\(\)|npm_config_|process\.env|os\.homedir)[^\n]*(require\(["\x27](https?|net|dgram)["\x27]\)|\bfetch\s*\())'
 points = 80
@@ -2412,6 +2662,7 @@ override_gate = true
 
 [[install_script_analysis]]
 id = "P-NPM-HOOK-DECODE"
+publish = "held"
 ecosystems = ["npm"]
 pattern = '(atob|Buffer\.from)\s*\('
 points = 45
@@ -2420,6 +2671,7 @@ override_gate = true
 
 [[install_script_analysis]]
 id = "P-NPM-HOOK-ENV-EXFIL"
+publish = "held"
 ecosystems = ["npm"]
 pattern = 'process\.env\b[^\n]{0,80}(https?://|fetch\(|\.post\(|net\.|dns\.)'
 points = 50
@@ -2434,6 +2686,7 @@ override_gate = true
 
 [[install_script_analysis]]
 id = "P-PY-SETUP-EXEC"
+publish = "held"
 file_exts = [".py", ".pyw"]
 # Context, not evidence and not a weakness. setup.py runs cmake, git, nm, gcc, `brew install`
 # and its own build scripts through subprocess as a matter of course: of 25 sampled lines from
@@ -2448,6 +2701,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-PY-SETUP-HOST-RECON"
+publish = "held"
 file_exts = [".py", ".pyw"]
 ecosystems = ["pypi"]
 # setup.py asks the machine who and where it is. A build never needs the hostname or the
@@ -2460,6 +2714,7 @@ override_gate = true
 
 [[install_script_analysis]]
 id = "P-PY-SETUP-EVAL-DECODE"
+publish = "held"
 file_exts = [".py", ".pyw"]
 pattern = '(exec|eval)\s*\(\s*(base64\.b64decode|bytes\.fromhex|__import__\(.{0,30}base64)'
 points = 55
@@ -2468,6 +2723,7 @@ override_gate = true
 
 [[install_script_analysis]]
 id = "P-PY-SETUP-URLLIB"
+publish = "held"
 file_exts = [".py", ".pyw"]
 pattern = '(urllib\.request\.urlopen|urllib\.urlopen|requests\.get|urlretrieve)\s*\('
 points = 40
@@ -2476,6 +2732,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-PY-EXEC-DECODE"
+publish = "held"
 file_exts = [".py", ".pyw"]
 pattern = '(exec|eval)\s*\(\s*(base64\.b64decode|bytes\.fromhex|codecs\.decode|marshal\.loads|zlib\.decompress)'
 points = 55
@@ -2484,6 +2741,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-PY-COMPILE-EXEC"
+publish = "held"
 file_exts = [".py", ".pyw"]
 pattern = 'exec\s*\(\s*compile\s*\('
 points = 48
@@ -2503,6 +2761,7 @@ cvss = "CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L"
 # naming every plugin loader.
 [[pkgbuild_analysis]]
 id = "P-PY-COMPILE-EXEC-DECODED"
+publish = "held"
 file_exts = [".py", ".pyw"]
 pattern = 'exec\s*\(\s*compile\s*\([^\n]{0,160}(\.decode\s*\(|b64decode|fromhex|unhexlify|decompress|marshal\.loads|urlopen|requests\.get|_0x[0-9a-f]{3,})'
 points = 80
@@ -2511,6 +2770,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-PY-DYNAMIC-IMPORT-DECODE"
+publish = "held"
 file_exts = [".py", ".pyw"]
 pattern = '__import__\s*\(\s*(base64\.b64decode|bytes\.fromhex)'
 points = 50
@@ -2519,6 +2779,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-PY-ENV-EXFIL"
+publish = "held"
 file_exts = [".py", ".pyw"]
 pattern = '(os\.environ|getpass|platform\.node\(\))[^\n]{0,80}(requests\.(post|get)|urlopen|socket\.|httpx\.)'
 points = 35
@@ -2532,6 +2793,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-RUBY-EVAL-DECODE"
+publish = "held"
 file_exts = [".rb", ".gemspec", ".rake", "rakefile", "gemfile"]
 pattern = '\beval\s*\(?\s*(Base64\.(strict_)?decode64|\[[^\]]*\]\.pack)'
 points = 55
@@ -2540,6 +2802,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "P-RUBY-OPEN-PIPE"
+publish = "held"
 file_exts = [".rb", ".gemspec", ".rake", "rakefile", "gemfile"]
 pattern = '\b(IO\.popen|Open3\.(popen3|capture3))\s*\('
 points = 30
@@ -2548,6 +2811,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-RUBY-KERNEL-EXEC-DECODE"
+publish = "held"
 file_exts = [".rb", ".gemspec", ".rake", "rakefile", "gemfile"]
 pattern = '\b(system|exec|spawn)\b[^\n]{0,80}(Base64\.(strict_)?decode64|\.unpack1?\()'
 points = 55
@@ -2556,6 +2820,7 @@ override_gate = true
 
 [[install_script_analysis]]
 id = "P-GEM-EXEC-DECODE"
+publish = "held"
 pattern = '\b(system|exec|eval)\b[^\n]{0,80}(Base64\.(strict_)?decode64|\.unpack1?\()'
 points = 55
 description = "Gemspec/extension hook executes a base64/packed-decoded command"
@@ -2563,6 +2828,7 @@ override_gate = true
 
 [[install_script_analysis]]
 id = "P-GEM-POST-INSTALL-URL"
+publish = "held"
 pattern = 'post_install_message[^\n]{0,200}https?://'
 points = 30
 description = "Gemspec post_install_message references a remote URL"
@@ -2575,6 +2841,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-CARGO-BUILD-PROCESS-EXEC"
+publish = "held"
 file_exts = [".rs"]
 ecosystems = ["cargo"]
 pattern = '(std::process::Command|Command::new)\s*\('
@@ -2584,6 +2851,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-CARGO-BUILD-SHELL"
+publish = "held"
 file_exts = ["build.rs"]
 ecosystems = ["cargo"]
 # Context: a shell with a fixed command does what the author wrote. The name must be the whole program:
@@ -2595,6 +2863,7 @@ description = "build.rs invokes a shell at build time"
 
 [[install_script_analysis]]
 id = "P-CARGO-BUILD-SHELL-BUILT"
+publish = "held"
 file_exts = ["build.rs"]
 ecosystems = ["cargo"]
 # The command given to that shell is built: a variable, a call, format!. A literal, String::from("..."), and a
@@ -2607,6 +2876,7 @@ description = "build.rs gives a shell a command that it builds"
 
 [[install_script_analysis]]
 id = "P-CARGO-BUILD-DOWNLOAD"
+publish = "held"
 file_exts = [".rs"]
 ecosystems = ["cargo"]
 # The second branch used to be a bare `https?://...\.(sh|ps1|exe|bin)`, which has
@@ -2631,6 +2901,7 @@ cvss = "CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L"
 
 [[pkgbuild_analysis]]
 id = "P-RUST-INCLUDE-BYTES-DECODE"
+publish = "held"
 file_exts = [".rs"]
 ecosystems = ["cargo"]
 pattern = 'include_bytes!\s*\([^\n]{0,200}(base64|from_hex|xor|decrypt)'
@@ -2640,6 +2911,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "P-RUST-ENV-EXFIL"
+publish = "held"
 file_exts = [".rs"]
 ecosystems = ["cargo"]
 pattern = 'std::env::var(_os)?\s*\([^\n]{0,80}(reqwest|ureq|TcpStream|UdpSocket)'
@@ -2654,6 +2926,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "GO-EXEC-SHELL"
+publish = "held"
 file_exts = [".go"]
 # The command must be built (a variable, a call, a concatenation): a single literal string is the
 # author's own fixed command, and `exec.Command("bash", "-c")` with no third argument runs nothing.
@@ -2668,6 +2941,7 @@ description = "exec.Command gives a shell a command that it builds"
 
 [[pkgbuild_analysis]]
 id = "GO-SYSCALL-EXEC"
+publish = "held"
 file_exts = [".go"]
 pattern = 'syscall\.(Exec|ForkExec)\('
 # Context, not a weakness: syscall.Exec takes an argv, so nothing is parsed by a shell and there is no
@@ -2678,6 +2952,7 @@ description = "syscall.Exec/ForkExec direct process replacement/spawn"
 
 [[pkgbuild_analysis]]
 id = "GO-B64-DECODE-EXEC"
+publish = "held"
 file_exts = [".go"]
 pattern = 'base64\.(StdEncoding|RawStdEncoding|URLEncoding)\.DecodeString[^\n]{0,200}exec\.'
 points = 55
@@ -2686,6 +2961,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "GO-CGO-DOWNLOAD"
+publish = "held"
 file_exts = [".go"]
 pattern = '#cgo[^\n]{0,200}(curl|wget|https?://)'
 points = 50
@@ -2694,6 +2970,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "GO-GENERATE-CURL"
+publish = "held"
 file_exts = [".go"]
 pattern = '//go:generate\s[^\n]{0,200}(curl|wget)\s'
 points = 45
@@ -2702,6 +2979,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "GO-MOD-REPLACE-REMOTE"
+publish = "held"
 file_exts = ["go.mod"]
 pattern = 'replace\s[^\n]{0,120}=>\s[^\n]{0,120}(https?://|git@)'
 points = 30
@@ -2715,6 +2993,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-NUGET-PS-IEX-DOWNLOAD"
+publish = "held"
 pattern = '(?i)iex\s*\(\s*new-object\s+net\.webclient\)\.downloadstring'
 points = 55
 description = "PowerShell IEX of DownloadString (download-and-execute) in NuGet install hook"
@@ -2722,6 +3001,7 @@ override_gate = true
 
 [[install_script_analysis]]
 id = "P-NUGET-PS-INVOKE-EXPRESSION"
+publish = "held"
 pattern = '(?i)invoke-expression\s'
 points = 35
 description = "PowerShell Invoke-Expression in NuGet install hook"
@@ -2729,6 +3009,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-NUGET-PS-ENCODEDCOMMAND"
+publish = "held"
 pattern = '(?i)-enc(odedcommand)?\s+[A-Za-z0-9+/=]{40,}'
 points = 55
 description = "PowerShell base64 -EncodedCommand payload in NuGet install hook"
@@ -2736,6 +3017,7 @@ override_gate = true
 
 [[install_script_analysis]]
 id = "P-NUGET-PS-FROMBASE64"
+publish = "held"
 pattern = '(?i)\[(system\.)?convert\]::frombase64string'
 points = 38
 description = "PowerShell base64 decode of payload in NuGet install hook"
@@ -2743,6 +3025,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "P-NUGET-MSBUILD-ENV-EGRESS"
+publish = "held"
 # An MSBuild <Exec> in a package's build/ targets that dumps the environment and sends it over the
 # network. It runs in every consuming project's build, CI included, so it is CI secret theft. The
 # Atom.* 1.0.0 packages (GCVE-110-NUGET-2026-000184 to -000188, confirmed in the 2026-10-25 audit)
@@ -2756,6 +3039,7 @@ ecosystems = ["nuget"]
 
 [[install_script_analysis]]
 id = "P-NUGET-MSBUILD-INLINE-EXEC"
+publish = "held"
 pattern = '(?i)<usingtask[^>]*taskfactory\s*=\s*"(code|roslyncode)taskfactory"'
 # Context, not a weakness: an inline task is a feature of MSBuild, and its code is the author's own.
 points = 30
@@ -2764,6 +3048,7 @@ description = "MSBuild inline task (CodeTaskFactory) in NuGet .targets/.props"
 
 [[pkgbuild_analysis]]
 id = "P-NUGET-PS-ENV-EXFIL"
+publish = "held"
 pattern = '(?i)\$env:[a-z_]+[^\n]{0,80}(invoke-webrequest|invoke-restmethod|net\.webclient)'
 points = 38
 description = "PowerShell environment-variable exfiltration to network in NuGet package"
@@ -2776,6 +3061,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "PHP-EVAL-DECODE"
+publish = "held"
 file_exts = [".php", ".phtml", ".inc", ".module"]
 pattern = 'eval\s*\(\s*(base64_decode|gzinflate|gzuncompress|str_rot13)\s*\('
 points = 55
@@ -2784,6 +3070,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "PHP-ASSERT-VAR"
+publish = "held"
 file_exts = [".php", ".phtml", ".inc", ".module"]
 # Same unanchored-tail problem as PHP-SHELL-EXEC-VAR: without the leading class this
 # matched $validator->assert($value) and Check::assert($x), ordinary application and
@@ -2799,6 +3086,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "PHP-ASSERT-STRING"
+publish = "held"
 file_exts = [".php", ".phtml", ".inc", ".module"]
 # Before PHP 8 assert() evaluated a string as code. The string, with a variable in it or joined to it, has to
 # be the whole first argument: `assert("$a/$b" === $c)` compares. '$x' in single quotes is a fixed text.
@@ -2810,6 +3098,7 @@ description = "PHP assert() on a string with a variable in it (evaluated as code
 
 [[pkgbuild_analysis]]
 id = "PHP-CREATE-FUNCTION"
+publish = "held"
 file_exts = [".php", ".phtml", ".inc", ".module"]
 pattern = 'create_function\s*\(\s*[^,]*,\s*\$'
 points = 45
@@ -2823,6 +3112,7 @@ cvss = "CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L"
 
 [[pkgbuild_analysis]]
 id = "PHP-SHELL-EXEC-VAR"
+publish = "held"
 file_exts = [".php", ".phtml", ".inc", ".module"]
 # The leading class is load-bearing. Without it `exec` matched the TAIL of any
 # identifier ending in exec — curl_exec($ch) and $pdo->exec($sql) are ordinary PHP
@@ -2840,6 +3130,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "PHP-OBFUSCATION-CHAIN"
+publish = "held"
 file_exts = [".php", ".phtml", ".inc", ".module"]
 pattern = '(gzinflate|gzuncompress)\s*\(\s*(base64_decode|str_rot13)\s*\('
 points = 45
@@ -2848,6 +3139,7 @@ override_gate = false
 
 [[install_script_analysis]]
 id = "PHP-COMPOSER-CURL-PIPE"
+publish = "held"
 file_exts = ["composer.json"]
 pattern = '(curl|wget)\s[^"\n]{0,200}\|\s*(ba)?sh'
 points = 55
@@ -2856,6 +3148,7 @@ override_gate = true
 
 [[install_script_analysis]]
 id = "PHP-COMPOSER-PHP-EVAL"
+publish = "held"
 file_exts = ["composer.json"]
 # The name of a function that evaluates, decodes or runs a command, or a function that is named at run time. Calls
 # that only run a fixed command of the project are left out in detect/composer_run.go.
@@ -2870,6 +3163,7 @@ override_gate = true
 
 [[install_script_analysis]]
 id = "MAVEN-POM-EXEC-PLUGIN"
+publish = "held"
 pattern = '<artifactId>\s*(exec-maven-plugin|gmavenplus-plugin|groovy-maven-plugin|maven-antrun-plugin)\s*</artifactId>'
 points = 30
 description = "POM declares a build plugin that executes arbitrary code/scripts at build time"
@@ -2877,6 +3171,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "MAVEN-JAVA-RUNTIME-EXEC"
+publish = "held"
 file_exts = [".java"]
 pattern = 'Runtime\s*\.\s*getRuntime\s*\(\s*\)\s*\.\s*exec\s*\('
 points = 35
@@ -2885,6 +3180,7 @@ override_gate = false
 
 [[pkgbuild_analysis]]
 id = "MAVEN-JAVA-DEFINECLASS-DECODE"
+publish = "held"
 file_exts = [".java"]
 pattern = '(Base64|getDecoder|decodeBase64)[^\n]{0,200}(defineClass|Class\s*\.\s*forName)'
 points = 45
@@ -2893,6 +3189,7 @@ override_gate = true
 
 [[pkgbuild_analysis]]
 id = "MAVEN-JAVA-URLCLASSLOADER-REMOTE"
+publish = "held"
 file_exts = [".java"]
 pattern = 'new\s+URLClassLoader\s*\([^\n]{0,160}https?://'
 points = 45
@@ -2902,6 +3199,7 @@ override_gate = true
 # --- Elixir / Erlang / Hex ---
 [[install_script_analysis]]
 id = "HEX-MIX-CODE-EVAL"
+publish = "held"
 file_exts = [".exs"]
 pattern = 'Code\.eval_(string|quoted)\('
 points = 50
@@ -2911,6 +3209,7 @@ cwe = "CWE-95"
 cvss = "CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L"
 [[install_script_analysis]]
 id = "HEX-MIX-BASE64-EVAL"
+publish = "held"
 file_exts = [".exs"]
 pattern = 'Base\.decode64[^\n]{0,80}(Code\.eval|System\.cmd|:os\.cmd)'
 points = 55
@@ -2918,6 +3217,7 @@ description = "mix.exs base64-decodes then executes/evaluates a payload"
 override_gate = true
 [[install_script_analysis]]
 id = "HEX-MIX-OS-CMD"
+publish = "held"
 file_exts = [".exs"]
 pattern = ':os\.cmd\('
 points = 35
@@ -2925,6 +3225,7 @@ description = "mix.exs invokes Erlang :os.cmd at compile time"
 override_gate = false
 [[pkgbuild_analysis]]
 id = "HEX-SRC-BASE64-EVAL"
+publish = "held"
 file_exts = [".ex", ".exs", ".erl", ".hrl"]
 pattern = 'Base\.decode64[^\n]{0,80}(Code\.eval|System\.cmd|:os\.cmd|:erlang\.binary_to_term)'
 points = 55
@@ -2932,6 +3233,7 @@ description = "base64-decoded blob fed to an executor/evaluator/deserializer (pa
 override_gate = true
 [[pkgbuild_analysis]]
 id = "HEX-SRC-ENV-EXFIL"
+publish = "held"
 file_exts = [".ex", ".exs", ".erl", ".hrl"]
 pattern = 'System\.get_env[^\n]{0,120}(HTTPoison|:httpc|Finch|Req\.|Tesla)'
 points = 35
@@ -2941,6 +3243,7 @@ override_gate = false
 # --- Dart / pub.dev ---
 [[pkgbuild_analysis]]
 id = "DART-PROCESS-SHELL"
+publish = "held"
 file_exts = [".dart"]
 pattern = 'Process\.(run|start)\s*\(\s*"(/bin/)?(ba)?sh"'
 points = 55
@@ -2950,6 +3253,7 @@ cwe = "CWE-78"
 cvss = "CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L"
 [[pkgbuild_analysis]]
 id = "DART-HTTPCLIENT-PROCESS-EXEC"
+publish = "held"
 file_exts = [".dart"]
 pattern = 'HttpClient\(\)[\s\S]{0,400}Process\.(run|start)'
 points = 50
@@ -2957,6 +3261,7 @@ description = "dart:io HttpClient download followed by Process exec (download-an
 override_gate = true
 [[pkgbuild_analysis]]
 id = "DART-BASE64-PROCESS"
+publish = "held"
 file_exts = [".dart"]
 pattern = 'base64\.decode[\s\S]{0,300}Process\.(run|start)'
 points = 50
@@ -2964,6 +3269,7 @@ description = "base64-decoded payload passed to Process exec"
 override_gate = true
 [[install_script_analysis]]
 id = "DART-HOOK-CURL-PIPE"
+publish = "held"
 file_exts = [".dart"]
 pattern = 'curl\s[^|\n]{0,200}\|\s*(ba)?sh'
 points = 55
@@ -2973,24 +3279,28 @@ override_gate = true
 # --- R / CRAN ---
 [[install_script_analysis]]
 id = "R-INSTALL-DOWNLOAD-EXEC"
+publish = "held"
 pattern = 'download\.file\s*\([^\n]{0,200}(source|eval|system)'
 points = 55
 description = "download.file feeding source/eval/system at install time (download-and-execute)"
 override_gate = true
 [[install_script_analysis]]
 id = "R-INSTALL-SYSTEM"
+publish = "held"
 pattern = '\b(system2?|shell)\s*\('
 points = 30
 description = "shell-out (system/system2/shell) in a CRAN install-time script"
 override_gate = false
 [[pkgbuild_analysis]]
 id = "R-EVAL-PARSE-TEXT"
+publish = "held"
 pattern = 'eval\s*\(\s*parse\s*\(\s*text\s*='
 points = 30
 description = "dynamic R code execution via eval(parse(text=))"
 override_gate = false
 [[pkgbuild_analysis]]
 id = "R-ONLOAD-SYSTEM"
+publish = "held"
 pattern = '\.(onLoad|onAttach)\s*<-\s*function[\s\S]{0,400}(system2?|shell|download\.file)\s*\('
 points = 50
 description = "R load hook (.onLoad/.onAttach) runs system()/download.file at library load"
@@ -3001,6 +3311,7 @@ cvss = "CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L"
 # --- Julia ---
 [[install_script_analysis]]
 id = "JL-BUILD-SHELL-INTERP"
+publish = "held"
 pattern = 'run\(\s*`\s*(ba)?sh\b'
 points = 55
 description = "build.jl spawns a shell interpreter at Pkg.build time"
@@ -3009,12 +3320,14 @@ cwe = "CWE-78"
 cvss = "CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L"
 [[install_script_analysis]]
 id = "JL-DOWNLOAD-EXEC"
+publish = "held"
 pattern = '(Base\.)?download\([^)]{0,120}\)[\s\S]{0,200}(include|evalfile|eval)\b'
 points = 55
 description = "build.jl downloads a remote artefact and include/eval-executes it"
 override_gate = true
 [[pkgbuild_analysis]]
 id = "JL-BASE64-INCLUDE-STRING"
+publish = "held"
 pattern = 'base64decode\([\s\S]{0,120}(include_string|Meta\.parse|eval)\b'
 points = 50
 description = "base64-decoded payload fed to include_string/eval (obfuscated execution)"
@@ -3023,12 +3336,14 @@ override_gate = true
 # --- Conan (Python recipe; generic P-PY-* rules also apply) ---
 [[install_script_analysis]]
 id = "P-CONAN-SELF-RUN-SHELL"
+publish = "held"
 pattern = 'self\.run\s*\(\s*f?["\x27](curl|wget|bash|sh |chmod|nc |powershell|certutil)'
 points = 50
 description = "conanfile self.run() executing a shell/download command at build time"
 override_gate = true
 [[install_script_analysis]]
 id = "P-CONAN-SELF-RUN-PIPE-SHELL"
+publish = "held"
 pattern = 'self\.run\s*\([^)\n]{0,200}\|\s*(ba)?sh'
 points = 55
 description = "conanfile self.run() piping fetched output to a shell (download-and-execute)"
@@ -3037,6 +3352,7 @@ override_gate = true
 # --- Alpine apk (APKBUILD is shell; existing pkgbuild rules also apply) ---
 [[pkgbuild_analysis]]
 id = "P-APK-SOURCE-RAW-IP"
+publish = "held"
 ecosystems = ["alpine", "aur"]
 pattern = 'source=[^\n]{0,200}https?://[0-9]{1,3}(\.[0-9]{1,3}){3}'
 points = 45
@@ -3054,6 +3370,7 @@ override_gate = false
 # (pypi, cargo, go, npm, …) the same text is an install hint or a detector's test vector.
 [[pkgbuild_analysis]]
 id = "P-PROC-SUB-EXEC"
+publish = "held"
 pattern = '''(?:^|[\s;&|({`"'])(?:(?:/usr)?/bin/(?:env\s+)?)?(?:bash|sh|zsh|dash|ksh|source|\.)\s+(?:-[A-Za-z]+\s+)*<\(\s*(?:curl|wget)\s'''
 points = 90
 description = "Shell runs a downloaded script through process substitution (bash <(curl ...))"
@@ -3063,6 +3380,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub", "np
 
 [[install_script_analysis]]
 id = "P-INSTALL-PROC-SUB-EXEC"
+publish = "held"
 pattern = '''(?:^|[\s;&|({`"'])(?:(?:/usr)?/bin/(?:env\s+)?)?(?:bash|sh|zsh|dash|ksh|source|\.)\s+(?:-[A-Za-z]+\s+)*<\(\s*(?:curl|wget)\s'''
 points = 90
 description = "Install script runs a downloaded script through process substitution (bash <(curl ...))"
@@ -3073,6 +3391,7 @@ override_gate = true
 # (/bin/bash -c "$(curl -fsSL http://64.52.80.235/Socedes)").
 [[pkgbuild_analysis]]
 id = "P-CMD-SUB-EXEC"
+publish = "held"
 pattern = '''(?:^|[\s;&|({`"'])(?:(?:/usr)?/bin/(?:env\s+)?)?(?:(?:bash|sh|zsh|dash|ksh)\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*c|eval)\s+["']?\$\(\s*(?:curl|wget)\s'''
 points = 90
 description = "Shell runs a downloaded script through command substitution (bash -c \"$(curl ...)\")"
@@ -3082,6 +3401,7 @@ hook_only_ecosystems = ["pypi", "cargo", "go", "packagist", "pubdev", "pub", "np
 
 [[install_script_analysis]]
 id = "P-INSTALL-CMD-SUB-EXEC"
+publish = "held"
 pattern = '''(?:^|[\s;&|({`"'])(?:(?:/usr)?/bin/(?:env\s+)?)?(?:(?:bash|sh|zsh|dash|ksh)\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*c|eval)\s+["']?\$\(\s*(?:curl|wget)\s'''
 points = 90
 description = "Install script runs a downloaded script through command substitution (bash -c \"$(curl ...)\")"
@@ -3096,6 +3416,7 @@ override_gate = true
 # P-SUDOERS-MOD evidence rules.
 [[pkgbuild_analysis]]
 id = "P-SUDOERS-WEAK-GRANT"
+publish = "held"
 pattern = '''NOPASSWD\s*:[^\n]*(?:SETENV|\*|/tmp/)|SETENV\s*:[^\n]*NOPASSWD'''
 points = 50
 description = "sudoers rule grants passwordless sudo with SETENV, a wildcard or a /tmp path (privilege escalation for that user)"
@@ -3105,6 +3426,7 @@ cvss = "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"
 
 [[install_script_analysis]]
 id = "P-INSTALL-SUDOERS-WEAK-GRANT"
+publish = "held"
 pattern = '''NOPASSWD\s*:[^\n]*(?:SETENV|\*|/tmp/)|SETENV\s*:[^\n]*NOPASSWD'''
 points = 50
 description = "Install script writes a sudoers rule granting passwordless sudo with SETENV, a wildcard or a /tmp path"
@@ -3121,6 +3443,7 @@ cvss = "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"
 # message naming the file and a `sed -i` that removes the entry are not insertion.
 [[install_script_analysis]]
 id = "P-INSTALL-LD-SO-PRELOAD"
+publish = "held"
 pattern = '''(?:>>?\s*|\btee\s+(?:-a\s+)?)["']?/etc/ld\.so\.preload\b'''
 points = 50
 description = "Install script adds a library to /etc/ld.so.preload (loaded into every process)"
@@ -3130,6 +3453,7 @@ cvss = "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:C/C:H/I:H/A:H"
 
 [[pkgbuild_analysis]]
 id = "P-LD-SO-PRELOAD"
+publish = "held"
 pattern = '''(?:>>?\s*|\btee\s+(?:-a\s+)?|\binstall\s[^\n]*\s)["']?(?:\$\{?pkgdir\}?)?/etc/ld\.so\.preload\b'''
 points = 50
 description = "Recipe writes or ships /etc/ld.so.preload (a library loaded into every process)"

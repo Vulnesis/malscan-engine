@@ -82,7 +82,7 @@ func analyzePkgbuildDiff(ctx *PackageContext) []Finding {
 
 	// New high-severity (>=60) pattern not present in the old PKGBUILD.
 	for _, p := range patternsBySection["pkgbuild_analysis"] {
-		if p.points < 60 {
+		if p.points < 60 || PublishClass(p.id) == PublishShadow {
 			continue
 		}
 		if p.re.MatchString(newC) && !p.re.MatchString(oldC) {

@@ -93,6 +93,7 @@ func (e Evidence) ToFinding() detect.Finding {
 		class = detect.ClassEvidence
 	}
 	return detect.Finding{
+		Publish:     detect.PublishClass("IOC-STIX-MATCH"),
 		ID:          "IOC-STIX-MATCH",
 		Category:    "ioc",
 		Class:       class,

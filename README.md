@@ -149,6 +149,15 @@ constants), the `config` package, and the frontend (`frontend/src/model.rs`).
   a wildcard or a /tmp path (`P-SUDOERS-WEAK-GRANT`, CWE-269) and a write to
   `/etc/ld.so.preload` (`P-LD-SO-PRELOAD`, CWE-829).
 
+## Publishing
+
+Every rule has a publish class: `alone`, `held` or `shadow`. `detect.PublishClass(id)`
+returns it, `Finding.Publish` carries it, and an `IS-` finding has the class of its
+rule. An id the engine does not know is `held`. It does not change what `Detect`
+finds or its verdict, except that a `shadow` rule counts for nothing (no rule is one
+yet). Whoever publishes records reads it: publish on evidence from an `alone` rule;
+hold the rest for review.
+
 ## STIX IOC filesystem scan (`iocscan`)
 
 `iocscan` is a network-and-filesystem capability — unlike the `detect` package

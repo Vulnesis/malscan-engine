@@ -18,11 +18,13 @@ var patternsTOML []byte
 
 // patternRule is one rule as declared in patterns.toml.
 type patternRule struct {
-	ID           string `toml:"id"`
-	Pattern      string `toml:"pattern"`
-	Points       int    `toml:"points"`
-	Description  string `toml:"description"`
-	OverrideGate bool   `toml:"override_gate"`
+	ID          string `toml:"id"`
+	Pattern     string `toml:"pattern"`
+	Points      int    `toml:"points"`
+	Description string `toml:"description"`
+	// Publish is required: see Publish. A rule without it stops the engine from loading.
+	Publish      Publish `toml:"publish"`
+	OverrideGate bool    `toml:"override_gate"`
 	// HookOnly marks a dual-use command (bare aria2c/docker/npx-remote, …) that is
 	// malicious evidence ONLY when it appears in an auto-execution surface (an
 	// install hook, or a PkgbuildContent whose processor set PkgbuildExecutes).
@@ -116,6 +118,7 @@ var (
 	patternsOnce      sync.Once
 	patternsBySection map[string][]compiledPattern
 	skippedPatterns   []string // ids that failed to compile under RE2
+	patternPublish    map[string]Publish
 )
 
 // loadPatterns parses and compiles patterns.toml once. RE2-incompatible rules
@@ -128,6 +131,10 @@ func loadPatterns() {
 			panic(fmt.Sprintf("malscan-engine/detect: parse patterns.toml: %v", err))
 		}
 		patternsBySection = make(map[string][]compiledPattern, len(raw))
+		var err error
+		if patternPublish, err = publishOf(raw); err != nil {
+			panic("malscan-engine/detect: " + err.Error())
+		}
 		for section, rules := range raw {
 			for _, r := range rules {
 				if r.Weakness && (r.OverrideGate || r.CWE == "" || r.CVSS == "") {
@@ -808,4 +815,22 @@ func (p compiledPattern) demotedOutsideHooks(eco string) bool {
 		return true
 	}
 	return p.hookOnlyEcos[strings.ToLower(strings.TrimSpace(eco))]
+}
+
+// publishOf returns the publish class of every rule. It refuses a rule without one, and a rule
+// declared in two sections with two classes.
+func publishOf(raw map[string][]patternRule) (map[string]Publish, error) {
+	out := map[string]Publish{}
+	for _, rules := range raw {
+		for _, r := range rules {
+			if !r.Publish.valid() {
+				return nil, fmt.Errorf("rule %s: publish is %q, want alone, held or shadow", r.ID, r.Publish)
+			}
+			if p, ok := out[r.ID]; ok && p != r.Publish {
+				return nil, fmt.Errorf("rule %s: declared both %q and %q", r.ID, p, r.Publish)
+			}
+			out[r.ID] = r.Publish
+		}
+	}
+	return out, nil
 }
