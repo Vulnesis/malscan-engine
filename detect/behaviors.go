@@ -127,6 +127,8 @@ func analyzeBadActorBehaviors(ctx *PackageContext) []Finding {
 		scoped := *ctx
 		scoped.InstallScriptContent = npmHooks
 		out = append(out, analyzeHookInstalls(npmHooks)...)
+		files, more := npmHookFileList(&scoped)
+		out = append(out, analyzeHookDownloads(npmHooks, append(files, more...))...)
 		npmScope = npmInstallLines(npmHooks) + "\n" + npmHookFiles(&scoped)
 		npmHooked = strings.TrimSpace(npmScope) != ""
 	}

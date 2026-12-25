@@ -134,6 +134,11 @@ and gated via `config.EcosystemConfig.Enabled`.
      the build itself, so when every part of that path is known, `CARGO-CONFIG-USE` asks for review instead. It also
      does when no such call is found and a use of the path is not known to be harmless (`detect/cargo_config.go`). Harmless are a
      comment, a printed text, a read, a question such as `exists()`, and a `rerun-if-changed` line.
+   - **A hook that lets a server choose the command asks for review** (`detect/hook_downloads.go`, `detect/js_flow.go`).
+     `JS-HOOK-RUNS-DOWNLOAD` and `JS-HOOK-REMOTE-COMMAND` follow a downloaded value through callbacks, functions and
+     `await` to `exec`, `eval` or a shell. `HOOK-SENDS-ENVIRONMENT` follows the whole
+     environment to a request in the same way. `JS-HOOK-HIDDEN-PROGRAM` is a call of `child_process[name]` with an awaited value. They read only what an install hook runs, and are triggers like the one above.
+     They become evidence only after a count over ordinary packages with install hooks. The reader is bounded.
    - **Exceptions read untrusted text, so they are bounded.** An exception reads the text a fixed number
      of times, and one that cannot finish keeps the finding. `detect/rule_limits_test.go` holds the cases that
      each exception must keep, and the time limits.
