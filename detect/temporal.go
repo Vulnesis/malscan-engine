@@ -20,7 +20,7 @@ var (
 
 	diffChecksumRE = regexp.MustCompile(`(?m)^(md5|sha1|sha224|sha256|sha384|sha512|b2)sums(_[a-z0-9_]+)?=`)
 	diffSourceRE   = regexp.MustCompile(`(?m)^source(_[a-z0-9_]+)?\s*=\s*\(([^)]*)\)`)
-	urlDomainRE    = regexp.MustCompile(`https?://([^/\s'";|&,]+)`)
+	urlDomainRE    = regexp.MustCompile(`https?://(?:[^/\s'"?#]*@)?([^/\s'";|&,]+)`)
 )
 
 func analyzeGitHistory(ctx *PackageContext) []Finding {

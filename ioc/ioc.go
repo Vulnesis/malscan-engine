@@ -33,8 +33,8 @@ const maxIOCs = 60
 
 var (
 	iocIPv4RE       = regexp.MustCompile(`\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b`)
-	iocURLRE        = regexp.MustCompile(`https?://[^\s'")\\;|]+`)
-	iocNextURLRE    = regexp.MustCompile(`,https?://`)
+	iocURLRE        = regexp.MustCompile(`https?://[^\s'")\\]+`)
+	iocSchemeRE     = regexp.MustCompile(`https?://`)
 	iocMoneroRE     = regexp.MustCompile(`\b4[0-9AB][1-9A-HJ-NP-Za-km-z]{93}\b`)
 	iocEthRE        = regexp.MustCompile(`\b0x[a-fA-F0-9]{40}\b`)
 	iocBtcRE        = regexp.MustCompile(`\b(?:bc1[a-z0-9]{25,87}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})\b`)
@@ -203,33 +203,55 @@ func addedLines(diff string) []string {
 }
 
 // urlValues returns the addresses in content. A shell or list separator ends one: `;`, `|`,
-// `&&`, and in an address with no query also `&` and a `,` before a further address.
+// `&&`, and in an address with no query also `&` and a `,` before a further address. One that
+// stands before the "@" of a user name ends nothing. A line can hold many addresses, so each
+// byte is read a fixed number of times.
 func urlValues(content string) []string {
 	var out []string
-	for _, m := range iocURLRE.FindAllString(content, -1) {
-		for m != "" {
-			end := addressEnd(m)
-			out = append(out, strings.TrimRight(m[:end], "&"))
-			m = iocURLRE.FindString(m[end:])
+	for _, rest := range iocURLRE.FindAllString(content, -1) {
+		for {
+			loc := iocSchemeRE.FindStringIndex(rest)
+			if loc == nil || loc[1] == len(rest) {
+				break
+			}
+			rest = rest[loc[0]:]
+			end := addressEnd(rest, loc[1]-loc[0])
+			out = append(out, strings.TrimRight(rest[:end], "&"))
+			rest = rest[end:]
 		}
 	}
 	return out
 }
 
-// addressEnd returns the length of the address at the start of u.
-func addressEnd(u string) int {
-	end := len(u)
-	if i := strings.Index(u, "&&"); i >= 0 {
-		end = i
+// addressEnd returns the length of the address at the start of u, whose host starts at host.
+// It reads no further than that, or than the next "/", "?" or "#".
+func addressEnd(u string, host int) int {
+	from := host
+	authority := u[host:]
+	if i := strings.IndexAny(authority, "/?#"); i >= 0 {
+		authority = authority[:i]
 	}
-	query := strings.IndexByte(u[:end], '?')
-	if i := strings.IndexByte(u[:end], '&'); i >= 0 && (query < 0 || i < query) {
-		end = i
+	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
+		from += at + 1
 	}
-	if loc := iocNextURLRE.FindStringIndex(u[:end]); loc != nil && (query < 0 || loc[0] < query) {
-		end = loc[0]
+	query := false
+	for i := from; i < len(u); i++ {
+		switch u[i] {
+		case '?':
+			query = true
+		case ';', '|':
+			return i
+		case '&':
+			if !query || i+1 < len(u) && u[i+1] == '&' {
+				return i
+			}
+		case ',':
+			if next := u[i+1:]; !query && (strings.HasPrefix(next, "http://") || strings.HasPrefix(next, "https://")) {
+				return i
+			}
+		}
 	}
-	return end
+	return len(u)
 }
 
 func classifyURL(u string) string {

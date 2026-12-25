@@ -8,6 +8,8 @@ import (
 func TestURLValuesEndAtSeparator(t *testing.T) {
 	const hook = "https://webhook.site/abc"
 	for content, want := range map[string][]string{
+		"https://x;@webhook.site/abc":           {"https://x;@webhook.site/abc"},
+		"https://x&y|z@webhook.site/abc;ls":     {"https://x&y|z@webhook.site/abc"},
 		hook + ";ls":                            {hook},
 		hook + "|sh":                            {hook},
 		hook + "&&sh":                           {hook},

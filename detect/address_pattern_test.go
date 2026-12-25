@@ -8,7 +8,8 @@ import (
 func TestHomographHostEndsAtSeparator(t *testing.T) {
 	// The first letter is Cyrillic.
 	const u = "https://\u0430pple.com"
-	for _, line := range []string{u + ";ls", u + "|sh", u + "&&sh", u + ">out", "https://other-host.app;" + u} {
+	for _, line := range []string{"https://x;@\u0430pple.com", "https://x&y@\u0430pple.com", "https://x|y@\u0430pple.com",
+		"https://x<@\u0430pple.com", u + ";ls", u + "|sh", u + "&&sh", u + ">out", "https://other-host.app;" + u} {
 		var out []Finding
 		var mixed, puny bool
 		scanLine(line, SurfaceBuild, &out, &mixed, &puny)
@@ -31,7 +32,8 @@ func TestSourceDomainsEndAtSeparator(t *testing.T) {
 		`https://$host/x`:                       nil,
 		`https://a-host.$tld/x`:                 nil,
 		`https://a-host.app$x.other-host.app/y`: nil,
-		`https://name:$TOKEN@a-host.app/x`:      nil,
+		`https://good-host.app;x@a-host.app/x`:  {"a-host.app"},
+		`https://name:$TOKEN@a-host.app/x`:      {"a-host.app"},
 		`https://downloads$n.other-host.app/x`:  nil,
 	} {
 		var got []string
