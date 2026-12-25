@@ -183,3 +183,20 @@ func dottedHost(u string) (name string, start, n int) {
 func isIdeographicStop(s string) bool {
 	return strings.HasPrefix(s, "\u3002") || strings.HasPrefix(s, "\uff0e") || strings.HasPrefix(s, "\uff61")
 }
+
+// leadHost returns the name at the start of the address u, and where it starts and ends, when
+// "&" or "," stands between it and an "@". hostSpan reads the name after the "@". end is not
+// above start when there is no such name.
+func leadHost(u string) (name string, start, end int) {
+	start = strings.Index(u, "://") + 3
+	auth := u[start:]
+	if i := strings.IndexAny(auth, "/?#;|"); i >= 0 {
+		auth = auth[:i]
+	}
+	at := strings.LastIndexByte(auth, '@')
+	if at < 0 || !strings.ContainsAny(auth[:at], "&,") {
+		return "", 0, 0
+	}
+	end = start + hostLen(auth)
+	return u[start:end], start, end
+}

@@ -228,3 +228,23 @@ func TestURLIdeographicStop(t *testing.T) {
 		}
 	}
 }
+
+// Both sides of an "@" are read when a separator stands before it.
+func TestURLNamesAroundAt(t *testing.T) {
+	m := NewMatcher(boundarySet(), 0)
+	for _, sep := range []string{"&", "&&", ",", ";", "|", "|sh;"} {
+		for _, c := range []struct {
+			line  string
+			typ   IndicatorType
+			value string
+		}{
+			{"curl https://listed-c2.app" + sep + "x@good-host.app/x", TypeDomain, "listed-c2.app"},
+			{"curl https://bare-c2.app" + sep + "x@good-host.app/x", TypeURL, "https://bare-c2.app"},
+			{"curl https://user" + sep + "x@listed-c2.app/x", TypeDomain, "listed-c2.app"},
+		} {
+			if !matched(m, c.line, c.typ, c.value) {
+				t.Errorf("%s: no %s match for %s", c.line, c.typ, c.value)
+			}
+		}
+	}
+}

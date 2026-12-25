@@ -240,6 +240,11 @@ func (m *Matcher) matchLine(s string, skipIPv4 bool) []lineMatch {
 					spanEnd = rawAt(part[0] + end)
 				}
 			}
+			// A shell or a list may end the word before the "@": read that side too.
+			if name, start, end := leadHost(u); end > start {
+				lookupHost(name, rawAt(part[0]+start))
+				lookupURL(u[:end], at)
+			}
 			if name, start, n := dottedHost(u); n > 0 {
 				lookupHost(name, rawAt(part[0]+start))
 				lookupURL(u[:start]+name+u[start+n:], at)
@@ -250,6 +255,7 @@ func (m *Matcher) matchLine(s string, skipIPv4 bool) []lineMatch {
 
 	// Bare domains. One that lies inside a URL is that URL's host (handled above) or a path
 	// component such as `update.zip` in https://example.com/update.zip, which is a file name.
+	var code codeLine
 	for _, loc := range domainRe.FindAllStringIndex(s, -1) {
 		if insideSpan(urlSpans, loc[0]) || domainIsPathComponent(s, loc[0]) || domainHasNumericTail(s, loc[1]) {
 			continue
@@ -257,7 +263,7 @@ func (m *Matcher) matchLine(s string, skipIPv4 bool) []lineMatch {
 		dom := strings.TrimSuffix(s[loc[0]:loc[1]], ".")
 		if ind := m.set.LookupDomain(dom); ind != nil {
 			if mm := add(TypeDomain, dom, loc[0], ind); mm != nil {
-				mm.codeToken = looksLikeCodeToken(s, loc[0]) || continuesAsMemberChain(s, loc[1])
+				mm.codeToken = code.tokenAt(s, loc[0]) || continuesAsMemberChain(s, loc[1])
 			}
 		}
 	}
@@ -922,39 +928,52 @@ func insideSpan(spans [][]int, pos int) bool {
 	return i < len(spans) && pos >= spans[i][0]
 }
 
-// looksLikeCodeToken reports whether the bare domain at col is an unquoted identifier chain in a
+// codeLine carries what tokenAt has read of one line, so that each name on it costs only the
+// bytes since the one before. The zero value has read nothing.
+type codeLine struct {
+	read                bool
+	hasScheme, hasPunct bool
+	col, dq, sq, bq     int
+}
+
+// tokenAt reports whether the bare domain at col is an unquoted identifier chain in a
 // line of code: `const info = payload.info;`, `if (!x && payload.info == null)`. `info`, `server`
 // and `zip` are real top-level domains, so `payload.info` is also a host name; but a host a program
 // talks to is a string, a URL or a command argument, and an assignment, call or block around an
 // UNQUOTED dotted name is member access. Measured over the npm mints that still carried
 // IOC-STIX-MATCH on 2026-10-18: 8 of 10 were `payload.info`. Quoted names and any line with a URL
 // are never code tokens.
-func looksLikeCodeToken(s string, col int) bool {
-	if strings.Contains(s, "://") {
+// Calls for one line are made with col in increasing order.
+func (c *codeLine) tokenAt(s string, col int) bool {
+	if !c.read {
+		c.read = true
+		c.hasScheme = strings.Contains(s, "://")
+		c.hasPunct = strings.ContainsAny(s, "=(;{")
+	}
+	if c.hasScheme {
 		return false
 	}
 	// `HOST=evil.example` (no space) is a shell or env assignment of a value, not member access.
 	if col > 0 && s[col-1] == '=' {
 		return false
 	}
-	var dq, sq, bq int
-	for i := 0; i < col && i < len(s); i++ {
-		if i > 0 && s[i-1] == '\\' {
+	for ; c.col < col && c.col < len(s); c.col++ {
+		if c.col > 0 && s[c.col-1] == '\\' {
 			continue
 		}
-		switch s[i] {
+		switch s[c.col] {
 		case '"':
-			dq++
+			c.dq++
 		case '\'':
-			sq++
+			c.sq++
 		case '`':
-			bq++
+			c.bq++
 		}
 	}
-	if dq%2 == 1 || sq%2 == 1 || bq%2 == 1 {
+	if c.dq%2 == 1 || c.sq%2 == 1 || c.bq%2 == 1 {
 		return false
 	}
-	return strings.ContainsAny(s, "=(;{")
+	return c.hasPunct
 }
 
 func codeTokenClass(mm lineMatch) detect.Class {

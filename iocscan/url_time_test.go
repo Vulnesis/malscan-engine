@@ -64,3 +64,28 @@ func TestManyIPv4OnOneLine(t *testing.T) {
 		}
 	}
 }
+
+// Many different listed names on one line with no address and no code around them.
+func TestManyNamesOnOneLine(t *testing.T) {
+	set := NewIndicatorSet()
+	for i := 0; i < 20000; i++ {
+		set.Add(&Indicator{Type: TypeDomain, Value: fmt.Sprintf("h%d.app", i)})
+	}
+	m := NewMatcher(set, 0)
+	var b strings.Builder
+	n := 0
+	for ; b.Len() < 128<<10; n++ {
+		fmt.Fprintf(&b, "h%d.app ", n)
+	}
+	line := b.String()
+	start := time.Now()
+	got := len(m.matchLine(line, false))
+	took := time.Since(start)
+	t.Logf("%d names: %s", n, took)
+	if got != n {
+		t.Errorf("%d of %d matched", got, n)
+	}
+	if took > 2*time.Second {
+		t.Errorf("took %s", took)
+	}
+}
