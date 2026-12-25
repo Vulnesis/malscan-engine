@@ -201,22 +201,43 @@ func (m *Matcher) matchLine(s string, skipIPv4 bool) []lineMatch {
 
 	// URLs (and the domain inside them).
 	var urlSpans [][]int
-	for _, loc := range urlRe.FindAllStringIndex(s, -1) {
-		urlSpans = append(urlSpans, loc)
-		u := s[loc[0]:loc[1]]
+	lookupURL := func(u string, col int) {
 		if ind := m.set.LookupURL(u); ind != nil {
-			add(TypeURL, u, loc[0], ind)
+			add(TypeURL, u, col, ind)
 		}
-		if host := urlHost(u); host != "" {
-			if ind := m.set.LookupDomain(host); ind != nil {
-				col := loc[0]
-				if idx := strings.Index(strings.ToLower(u), strings.ToLower(host)); idx >= 0 {
-					col += idx
-				}
-				if mm := add(TypeDomain, host, col, ind); mm != nil {
-					mm.inURL = true
+	}
+	lookupHost := func(host string, col int) {
+		if ind := m.set.LookupDomain(host); ind != nil {
+			if mm := add(TypeDomain, host, col, ind); mm != nil {
+				mm.inURL = true
+			}
+		}
+	}
+	for _, loc := range urlRe.FindAllStringIndex(s, -1) {
+		whole := s[loc[0]:loc[1]]
+		lookupURL(whole, loc[0])
+		if host := urlHost(whole); host != "" {
+			col := loc[0]
+			if idx := strings.Index(strings.ToLower(whole), strings.ToLower(host)); idx >= 0 {
+				col += idx
+			}
+			lookupHost(host, col)
+		}
+		for _, part := range urlParts(whole) {
+			u, at := whole[part[0]:part[1]], loc[0]+part[0]
+			lookupURL(u, at)
+			for _, n := range urlCuts(u) {
+				lookupURL(u[:n], at)
+			}
+			spanEnd := at + len(u)
+			if start, end, ok := hostSpan(u); ok {
+				lookupHost(u[start:end], at+start)
+				// What follows a separator is not part of this address: read it as bare text.
+				if end < len(u) && strings.IndexByte(";,|&", u[end]) >= 0 {
+					spanEnd = at + end
 				}
 			}
+			urlSpans = append(urlSpans, []int{at, spanEnd})
 		}
 	}
 
