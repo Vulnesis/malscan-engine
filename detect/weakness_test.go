@@ -373,3 +373,23 @@ func TestWeaknessInTestsIsContext(t *testing.T) {
 		}
 	}
 }
+
+// A rule is a weakness, noted context, or neither.
+func TestNotedRules(t *testing.T) {
+	for _, id := range []string{"GO-EXEC-SHELL", "P-CARGO-BUILD-SHELL", "P-CARGO-BUILD-SHELL-BUILT", "PHP-ASSERT-VAR", "PHP-ASSERT-STRING", "IS-P-NUGET-MSBUILD-INLINE-EXEC"} {
+		if _, _, weak := WeaknessRule(id); weak || !NotedRule(id) {
+			t.Errorf("%s: weakness %v, noted %v", id, weak, NotedRule(id))
+		}
+	}
+	if NotedRule("PHP-CREATE-FUNCTION") || NotedRule("NO-SUCH-RULE") {
+		t.Error("a weakness, or an unknown rule, is noted")
+	}
+	loadPatterns()
+	for _, ps := range patternsBySection {
+		for _, p := range ps {
+			if p.noted && p.weakness {
+				t.Errorf("%s is noted and a weakness", p.id)
+			}
+		}
+	}
+}

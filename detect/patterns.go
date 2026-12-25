@@ -59,9 +59,11 @@ type patternRule struct {
 	// publisher. It is mutually exclusive with override_gate (a rule cannot be both
 	// proof and not-proof); loadPatterns refuses a rule that sets both. CWE and
 	// CVSS are required: a weakness is only worth reporting if it can be scored.
-	Weakness bool   `toml:"weakness"`
-	CWE      string `toml:"cwe"`
-	CVSS     string `toml:"cvss"`
+	Weakness bool `toml:"weakness"`
+	// Noted marks a rule that is context only, and whose match a scan record still has to mention.
+	Noted bool   `toml:"noted"`
+	CWE   string `toml:"cwe"`
+	CVSS  string `toml:"cvss"`
 }
 
 // compiledPattern is a runtime-ready rule.
@@ -75,6 +77,7 @@ type compiledPattern struct {
 	hookOnlyEcos map[string]bool // non-empty narrows hookOnly to these ecosystems
 	pkgbuildOnly bool
 	weakness     bool
+	noted        bool
 	cwe          string
 	cvss         string
 	ecosystems   map[string]bool // empty = every ecosystem
@@ -148,7 +151,7 @@ func loadPatterns() {
 					id: r.ID, re: re, points: r.Points,
 					description: r.Description, overrideGate: r.OverrideGate,
 					hookOnly: r.HookOnly, hookOnlyEcos: ecoSet(r.HookOnlyEcosystems), pkgbuildOnly: r.PkgbuildOnly,
-					weakness: r.Weakness, cwe: r.CWE, cvss: r.CVSS,
+					weakness: r.Weakness, noted: r.Noted, cwe: r.CWE, cvss: r.CVSS,
 					ecosystems: ecos,
 					fileExts:   r.FileExts,
 					multiline:  strings.Contains(r.Pattern, `[\s\S]`),
@@ -176,6 +179,21 @@ func WeaknessRule(id string) (cwe, cvss string, ok bool) {
 		}
 	}
 	return "", "", false
+}
+
+// NotedRule reports whether id (with or without the "IS-" prefix) is a rule of context that a scan record
+// has to mention: a package in which it matches is not one in which nothing was found.
+func NotedRule(id string) bool {
+	loadPatterns()
+	base := strings.TrimPrefix(id, "IS-")
+	for _, ps := range patternsBySection {
+		for _, p := range ps {
+			if p.noted && p.id == base {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // SkippedPatterns returns the ids of any patterns.toml rules that failed RE2
