@@ -36,3 +36,18 @@ func TestURLValuesEndAtSeparator(t *testing.T) {
 		}
 	}
 }
+
+// The names on both sides of an "@" are read when a separator stands before it.
+func TestURLValuesOnBothSidesOfAt(t *testing.T) {
+	for _, sep := range []string{"|sh;:", ";x", "|x", "&x", ",x", "<x", ">x"} {
+		content := "https://webhook.site" + sep + "@other-host.app"
+		if got := urlValues(content); !slices.Contains(got, "https://webhook.site") {
+			t.Errorf("%s: values %q", content, got)
+		}
+	}
+	for _, content := range []string{"https://name:pa&ss@webhook.site/abc", "https://x;@webhook.site/abc"} {
+		if got := urlValues(content); !slices.Equal(got, []string{content}) {
+			t.Errorf("%s: values %q", content, got)
+		}
+	}
+}

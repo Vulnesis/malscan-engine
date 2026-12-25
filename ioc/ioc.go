@@ -32,9 +32,11 @@ type RepoData struct {
 const maxIOCs = 60
 
 var (
-	iocIPv4RE       = regexp.MustCompile(`\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b`)
-	iocURLRE        = regexp.MustCompile(`https?://[^\s'")\\]+`)
-	iocSchemeRE     = regexp.MustCompile(`https?://`)
+	iocIPv4RE   = regexp.MustCompile(`\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b`)
+	iocURLRE    = regexp.MustCompile(`https?://[^\s'")\\]+`)
+	iocSchemeRE = regexp.MustCompile(`https?://`)
+	// iocLeadRE is a dotted name at the start of an address with a separator between it and an "@".
+	iocLeadRE       = regexp.MustCompile(`^(https?://[^/?#:;|&,<>@]+\.[^/?#:;|&,<>@]+(?::[0-9]*)?)[;|&,<>][^/?#]*@`)
 	iocMoneroRE     = regexp.MustCompile(`\b4[0-9AB][1-9A-HJ-NP-Za-km-z]{93}\b`)
 	iocEthRE        = regexp.MustCompile(`\b0x[a-fA-F0-9]{40}\b`)
 	iocBtcRE        = regexp.MustCompile(`\b(?:bc1[a-z0-9]{25,87}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})\b`)
@@ -217,6 +219,10 @@ func urlValues(content string) []string {
 			rest = rest[loc[0]:]
 			end := addressEnd(rest, loc[1]-loc[0])
 			out = append(out, strings.TrimRight(rest[:end], "&"))
+			// Read the name before the separator as well as the one after the "@".
+			if m := iocLeadRE.FindStringSubmatch(rest[:end]); m != nil {
+				out = append(out, m[1])
+			}
 			rest = rest[end:]
 		}
 	}

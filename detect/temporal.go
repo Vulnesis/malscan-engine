@@ -182,7 +182,13 @@ func extractSourceDomains(content string) map[string]bool {
 	domains := map[string]bool{}
 	for _, cap := range diffSourceRE.FindAllStringSubmatch(content, -1) {
 		arrayContent := cap[2]
-		for _, um := range urlDomainRE.FindAllStringSubmatch(arrayContent, -1) {
+		ms := urlDomainRE.FindAllStringSubmatch(arrayContent, -1)
+		for _, um := range leadHostRE.FindAllStringSubmatch(arrayContent, -1) {
+			if strings.Contains(um[1], ".") {
+				ms = append(ms, um)
+			}
+		}
+		for _, um := range ms {
 			if d := literalDomain(strings.ToLower(um[1])); d != "" {
 				domains[d] = true
 			}
