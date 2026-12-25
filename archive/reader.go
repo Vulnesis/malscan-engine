@@ -2,6 +2,7 @@ package archive
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -19,7 +20,9 @@ const (
 	maxManifestBytes = 4 << 20
 	maxNameBytes     = 4096
 	// maxRounds bounds how often a file that runs can lead to another that was not known.
-	maxRounds = 8
+	maxRounds = 32
+	// maxWordBytes is the longest word of a command that is looked up as a file name.
+	maxWordBytes = 4096
 )
 
 // member is a file or link of the archive.
@@ -37,6 +40,7 @@ type member struct {
 	order    int    // order in which it was found to run
 	allow    int64
 	bad      bool // the content could not be opened or read
+	exec     bool // a command hands it to an interpreter
 
 	content []byte
 	read    bool
@@ -56,6 +60,17 @@ type reader struct {
 	planned int
 	// faulted says the archive's own fault is already recorded.
 	faulted bool
+
+	ctx  context.Context
+	late bool // the time limit ended, and that is recorded
+
+	// left is what remains of each group's budget.
+	left [GroupRest + 1]int64
+
+	// What was looked at already, so that a repeated name costs nothing.
+	marked   map[string]Group
+	modules  map[string]bool
+	hookSeen map[Hook]bool
 }
 
 func (r *reader) cov() *Coverage { return &r.p.Coverage }
@@ -67,6 +82,7 @@ func (r *reader) fault(err error) {
 		return
 	}
 	r.faulted = true
+	r.late = r.late || errors.Is(err, errTime)
 	reason, detail := ReasonArchiveError, "the archive is damaged"
 	switch {
 	case errors.Is(err, errTooManyFiles), errors.Is(err, errTooMuch), errors.Is(err, errRatio), errors.Is(err, errTime):
@@ -77,8 +93,22 @@ func (r *reader) fault(err error) {
 	r.cov().gap(Gap{Reason: reason, Detail: detail, CanRun: true})
 }
 
+// expired reports whether the time limit ended, and records it once.
+func (r *reader) expired() bool {
+	if r.ctx.Err() == nil {
+		return false
+	}
+	if !r.late {
+		r.late = true
+		r.cov().gap(Gap{Reason: ReasonOverSizeLimit, Detail: errTime.Error(), CanRun: true})
+	}
+	return true
+}
+
 func (r *reader) run() {
+	r.marked, r.modules, r.hookSeen = map[string]Group{}, map[string]bool{}, map[Hook]bool{}
 	r.index()
+	r.archiveNotes()
 	r.resolveLinks()
 	r.relate()
 	if r.opts.Registry == NPM {
@@ -88,7 +118,24 @@ func (r *reader) run() {
 	}
 	r.planRest()
 	r.extract()
+	r.sweep()
+	r.expired()
 	r.finish()
+}
+
+// archiveNotes records what a tar holds that two unpackers can read in different ways.
+func (r *reader) archiveNotes() {
+	t, ok := r.src.(*tarSource)
+	if !ok {
+		return
+	}
+	r.cov().GlobalHeaders = t.globals
+	if t.folderContent {
+		r.cov().gap(Gap{Reason: ReasonArchiveError, Detail: "a folder entry that holds content", CanRun: true})
+	}
+	if t.globalChanges {
+		r.cov().gap(Gap{Reason: ReasonArchiveError, Detail: "a global header that changes later entries", CanRun: true})
+	}
 }
 
 // cleanPath returns a name as a path inside the archive, and whether it had to be changed in
@@ -198,43 +245,91 @@ func (r *reader) resolveLinks() {
 	}
 }
 
-// relate sets each member's path below the package root. npm unpacks a tarball without its
-// first folder, whatever it is called, and a source distribution has one folder too. A wheel
-// has none.
+// relate sets each member's path below the package root.
+//
+// npm unpacks a tarball without the first segment of each name as written, so a name that
+// starts "./" loses the dot and keeps its folders. Both readings of a name from the root are
+// kept. A source distribution loses its one top folder only when every member is in it; a
+// wheel has no such folder.
 func (r *reader) relate() {
-	wheel := false
-	if r.opts.Registry == PyPI && r.src.format() == "zip" {
-		for _, m := range r.members {
-			top, _, _ := strings.Cut(m.path, "/")
-			if strings.HasSuffix(top, ".dist-info") {
-				wheel = true
-				break
-			}
-		}
+	top := ""
+	if r.opts.Registry == PyPI {
+		top = r.sdistFolder()
 	}
 	r.byRel = map[string][]*member{}
 	seen := map[string]bool{}
 	for _, m := range r.members {
 		m.rel = m.path
-		if _, below, ok := strings.Cut(m.path, "/"); ok && !wheel {
-			m.rel = below
+		alt := ""
+		switch {
+		case r.opts.Registry == NPM:
+			raw := strings.ReplaceAll(detect.CleanName(m.name), `\`, "/")
+			m.rel = dropFirst(strings.TrimLeft(raw, "/"), m.path)
+			alt = dropFirst(raw, m.path)
+		case top != "":
+			m.rel = strings.TrimPrefix(m.path, top+"/")
 		}
 		if seen[strings.ToLower(m.path)] {
 			r.cov().Duplicates++
 		}
 		seen[strings.ToLower(m.path)] = true
 		r.byRel[m.rel] = append(r.byRel[m.rel], m)
+		if alt != "" && alt != m.rel {
+			r.byRel[alt] = append(r.byRel[alt], m)
+		}
 	}
 }
 
-// mark puts every member of the path rel into group, unless it is in an earlier one. It
-// reports whether any member changed.
-func (r *reader) mark(rel string, group Group) bool {
-	changed := false
-	for _, m := range r.byRel[rel] {
-		changed = r.markMember(m, group) || changed
+// dropFirst removes the first segment of a name. A name of one segment is given as whole.
+func dropFirst(name, whole string) string {
+	_, rest, ok := strings.Cut(name, "/")
+	if !ok {
+		return whole
 	}
-	return changed
+	rest = strings.TrimPrefix(path.Clean("/"+rest), "/")
+	if len(rest) > maxNameBytes {
+		return whole
+	}
+	return rest
+}
+
+// sdistFolder is the top folder of a source distribution, "" when it has none or the archive
+// is a wheel. A folder whose name ends ".dist-info" is not counted.
+func (r *reader) sdistFolder() string {
+	wheelFile, pkgInfo := false, ""
+	top, one := "", true
+	for _, m := range r.members {
+		first, rest, ok := strings.Cut(m.path, "/")
+		if strings.HasSuffix(first, ".dist-info") {
+			wheelFile = wheelFile || rest == "WHEEL"
+			continue
+		}
+		if ok && rest == "PKG-INFO" {
+			pkgInfo = first
+		}
+		if !ok || top != "" && first != top {
+			one = false
+		}
+		top = first
+	}
+	switch {
+	case pkgInfo != "":
+		return pkgInfo
+	case wheelFile && r.src.format() == "zip", !one:
+		return ""
+	}
+	return top
+}
+
+// mark puts every member of the path rel into group, unless it is in an earlier one.
+func (r *reader) mark(rel string, group Group) {
+	if g := r.marked[rel]; g != 0 && g <= group {
+		return
+	}
+	r.marked[rel] = group
+	for _, m := range r.byRel[rel] {
+		r.markMember(m, group)
+	}
 }
 
 func (r *reader) markMember(m *member, group Group) bool {
@@ -320,6 +415,9 @@ func (r *reader) follow(next func(m *member, text []byte)) {
 		}
 		r.load(want)
 		for _, m := range want {
+			if r.expired() {
+				return
+			}
 			if !m.read {
 				continue
 			}
@@ -352,31 +450,177 @@ func (r *reader) planRest() {
 	}
 }
 
-// extract gives each planned file its share of its group's budget, in order, and reads them.
+// allow gives a planned member its share of its group's budget. It reports whether the
+// member is to be read.
+func (r *reader) allow(m *member) bool {
+	m.content, m.read, m.cut, m.head = nil, false, false, 0
+	if m.binary != "" || m.bad || m.kind == kindOther {
+		return false
+	}
+	file := r.limits.RunFileBytes
+	switch m.group {
+	case GroupImport:
+		file = r.limits.ImportFileBytes
+	case GroupRest:
+		file = r.limits.RestFileBytes
+	}
+	m.allow = min(m.dataSize, file, r.left[m.group])
+	if m.allow == 0 && m.dataSize > 0 {
+		return false
+	}
+	r.left[m.group] -= m.allow
+	return true
+}
+
+// extract reads the planned files, each group in order within its budget.
 func (r *reader) extract() {
+	r.left = [...]int64{0, r.limits.RunBytes, r.limits.ImportBytes, r.limits.RestBytes}
 	var want []*member
 	for _, g := range []Group{GroupRun, GroupImport, GroupRest} {
-		file, total := r.limits.RunFileBytes, r.limits.RunBytes
-		switch g {
-		case GroupImport:
-			file, total = r.limits.ImportFileBytes, r.limits.ImportBytes
-		case GroupRest:
-			file, total = r.limits.RestFileBytes, r.limits.RestBytes
-		}
 		for _, m := range r.inGroup(g) {
-			m.content, m.read, m.cut, m.head = nil, false, false, 0
-			if m.binary != "" || m.bad {
-				continue
+			if r.allow(m) {
+				want = append(want, m)
 			}
-			m.allow = min(m.dataSize, file, total)
-			if m.allow == 0 && m.dataSize > 0 {
-				continue
-			}
-			total -= m.allow
-			want = append(want, m)
 		}
 	}
 	r.load(want)
+}
+
+// sweep reads the files that a file which was read names, whatever their ending, when
+// nothing else had them read: a data file that is loaded and run is code. It goes on from what
+// it reads. They count as files that can run.
+//
+// A name that the code puts together while it runs, or takes from a folder listing, a
+// download or an encoded string, cannot be known from the text.
+func (r *reader) sweep() {
+	done := map[*member]bool{}
+	for round := 0; ; round++ {
+		var found []*member
+		more := false
+		for _, m := range r.members {
+			if !m.read || done[m] {
+				continue
+			}
+			done[m] = true
+			if r.expired() {
+				return
+			}
+			if !followable(m) {
+				continue
+			}
+			for _, t := range r.referred(m) {
+				// What a file that runs at install names, runs then; anything else when imported.
+				group := min(m.group, GroupImport)
+				if t.group != 0 || !r.markMember(t, group) {
+					continue
+				}
+				more = true
+				if round < maxRounds && r.allow(t) {
+					found = append(found, t)
+				}
+			}
+		}
+		if more && round == maxRounds {
+			r.cov().gap(Gap{Reason: ReasonOverSizeLimit, Detail: "files that run lead on too far to follow", CanRun: true})
+		}
+		if len(found) == 0 {
+			return
+		}
+		r.load(found)
+	}
+}
+
+// followable reports whether the text of a member is looked at for the names of other files.
+// Manifests, data and documents list files without loading them.
+func followable(m *member) bool {
+	base := strings.ToLower(path.Base(m.path))
+	switch base {
+	case "package.json", "pyproject.toml", "setup.cfg", "pkg-info", "metadata":
+		return false
+	}
+	switch path.Ext(base) {
+	case ".json", ".map", ".node":
+		return false
+	case ".md", ".markdown", ".rst", ".adoc":
+		return m.exec
+	}
+	return true
+}
+
+// referred returns the members that the text of m names.
+func (r *reader) referred(m *member) []*member {
+	dir := path.Dir(m.rel)
+	var out []*member
+	add := func(paths []string) {
+		for _, p := range paths {
+			out = append(out, r.byRel[p]...)
+		}
+	}
+	literals(m.content, func(ref string) { add(r.resolve(dir, ref)) })
+	if isShell(m) {
+		for i, w := range words(string(m.content)) {
+			if i%1024 == 0 && r.ctx.Err() != nil {
+				break
+			}
+			if len(w) <= maxWordBytes && strings.ContainsAny(w, "./") {
+				add(r.resolve(dir, w))
+			}
+		}
+	}
+	return out
+}
+
+func isShell(m *member) bool {
+	switch path.Ext(strings.ToLower(m.path)) {
+	case ".sh", ".bash", ".zsh", ".fish":
+		return true
+	case "":
+		return bytes.HasPrefix(m.sniff, []byte("#!"))
+	}
+	return false
+}
+
+// resolve returns the paths of the package that a string in a file of the folder dir names.
+func (r *reader) resolve(dir, ref string) []string {
+	if strings.HasPrefix(ref, "./") || strings.HasPrefix(ref, "../") {
+		return r.named([]string{dir}, ref, scriptExts)
+	}
+	// "/x" is most often the end of a path that starts at the file's folder.
+	ref = strings.TrimLeft(ref, "/")
+	exts := []string{""}
+	if codeExts[path.Ext(ref)] {
+		exts = scriptExts
+	}
+	return r.named([]string{dir, "."}, ref, exts)
+}
+
+// maxLiteralBytes is the longest quoted string that is looked up as a file name.
+const maxLiteralBytes = 200
+
+// literals calls fn with the text between each quote and the one of its kind before it on the
+// same line. It does not decide which quotes open and which close: an apostrophe earlier on a
+// line must not hide the strings after it.
+func literals(text []byte, fn func(string)) {
+	last := [3]int{-1, -1, -1}
+	for i, c := range text {
+		k := 0
+		switch c {
+		case '"':
+		case '\'':
+			k = 1
+		case '`':
+			k = 2
+		case '\n':
+			last = [3]int{-1, -1, -1}
+			continue
+		default:
+			continue
+		}
+		if at := last[k]; at >= 0 && i-at > 1 && i-at-1 <= maxLiteralBytes {
+			fn(string(text[at+1 : i]))
+		}
+		last[k] = i
+	}
 }
 
 // finish fills the Package and the Coverage record.
@@ -408,7 +652,7 @@ func (r *reader) finish() {
 			if isPyMetadata(m.rel) && r.opts.Registry == PyPI {
 				data = headers(data)
 			}
-			r.p.Files = append(r.p.Files, File{Path: m.path, Group: m.group, Data: data, Size: m.size, Cut: m.cut, Head: m.head})
+			r.p.Files = append(r.p.Files, File{rel: m.rel, exec: m.exec, Path: m.path, Group: m.group, Data: data, Size: m.size, Cut: m.cut, Head: m.head})
 			c.FilesRead++
 			c.BytesRead += int64(len(m.content))
 			switch {

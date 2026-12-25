@@ -97,6 +97,11 @@ type tarSource struct {
 	ctx    context.Context
 	data   []byte
 	limits Limits
+
+	// What a walk saw that unpackers read in different ways.
+	folderContent bool
+	globals       int
+	globalChanges bool
 }
 
 func (s *tarSource) format() string { return "tar.gz" }
@@ -109,6 +114,7 @@ func (s *tarSource) walk(visit func(entry, func() (io.Reader, func(), error)) er
 	defer func() { _ = gz.Close() }()
 	r := metered{gz, &meter{ctx: s.ctx, limits: s.limits, packed: int64(len(s.data))}}
 	tr := tar.NewReader(r)
+	s.globals = 0
 	for i := 0; ; i++ {
 		h, err := tr.Next()
 		if err == io.EOF {
@@ -125,11 +131,23 @@ func (s *tarSource) walk(visit func(entry, func() (io.Reader, func(), error)) er
 		switch h.Typeflag {
 		case tar.TypeReg, '\x00', tar.TypeCont, tar.TypeGNUSparse:
 			e.kind = kindFile
-			// An old tar marks a folder by its name alone.
+			// A name that ends "/" is a folder to some unpackers, npm's among them, which
+			// then take what follows for further entries, so this reader and they differ.
 			if strings.HasSuffix(h.Name, "/") {
-				continue
+				if h.Size == 0 {
+					continue
+				}
+				s.folderContent = true
 			}
-		case tar.TypeDir, tar.TypeXGlobalHeader:
+		case tar.TypeDir:
+			s.folderContent = s.folderContent || h.Size > 0
+			continue
+		case tar.TypeXGlobalHeader:
+			s.globals++
+			// git writes the commit as a comment, which changes nothing.
+			for k := range h.PAXRecords {
+				s.globalChanges = s.globalChanges || k != "comment"
+			}
 			continue
 		case tar.TypeSymlink:
 			e.kind = kindSymlink

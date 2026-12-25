@@ -314,6 +314,7 @@ func TestWheelAndBinaries(t *testing.T) {
 		tf{name: "pkg/data.bin", body: elf},
 		tf{name: "pkg/logo.png", body: "\x89PNG"},
 		tf{name: "pkg-1.0.dist-info/METADATA", body: "Name: pkg"},
+		tf{name: "pkg-1.0.dist-info/WHEEL", body: "Wheel-Version: 1.0"},
 		tf{name: "pkg-1.0.data/scripts/tool", body: "#!python\nprint(1)"},
 	), Options{Registry: PyPI})
 	wantGroups(t, p, map[string]Group{"pkg/__init__.py": GroupImport, "pkg-1.0.data/scripts/tool": GroupImport, "pkg/a.py": GroupRest})
@@ -321,7 +322,7 @@ func TestWheelAndBinaries(t *testing.T) {
 	if c.Format != "zip" || c.Complete || len(p.Binaries) != 2 || p.Binaries[0].Type != "elf" || len(p.Binaries[0].SHA256) != 64 {
 		t.Errorf("coverage %+v binaries %+v", c, p.Binaries)
 	}
-	if !hasGap(c, "pkg/_speed.so", ReasonTypeNotRead) || hasGap(c, "pkg/logo.png", ReasonTypeNotRead) || c.Reasons[ReasonTypeNotRead] != 3 {
+	if !hasGap(c, "pkg/_speed.so", ReasonTypeNotRead) || hasGap(c, "pkg/logo.png", ReasonTypeNotRead) || c.Reasons[ReasonTypeNotRead] != 4 {
 		t.Errorf("gaps %+v reasons %v", c.Gaps, c.Reasons)
 	}
 }

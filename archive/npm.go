@@ -13,8 +13,6 @@ var (
 	// hookRunRe is a command that starts scripts of the package by name: `npm run setup`,
 	// `yarn setup`, `run-s clean setup`. The words after it are looked up in the scripts.
 	hookRunRe = regexp.MustCompile(`\b(?:(?:npm|pnpm|yarn|bun)(?:\.cmd)?(?:[ \t]+-[-\w=./]+)*[ \t]+(?:run(?:-script)?[ \t]+)?|npm-run-all[ \t]+|run-[sp][ \t]+)([^;&|<>()"'\n]+)`)
-	// quotedRe is a short string literal.
-	quotedRe = regexp.MustCompile("\"([^\"\\\\\n]{1,200})\"|'([^'\\\\\n]{1,200})'|`([^`\\\\\n$]{1,200})`")
 )
 
 var installHookNames = []string{"preinstall", "install", "postinstall"}
@@ -58,14 +56,37 @@ func (r *reader) named(dirs []string, ref string, exts []string) []string {
 	return out
 }
 
-// command marks the files that a command line, run in dir, names.
+// interpreters are the programs that run a file they are given, whatever its ending.
+var interpreters = map[string]bool{
+	"node": true, "node.exe": true, "bun": true, "deno": true, "tsx": true, "ts-node": true,
+	"sh": true, "bash": true, "zsh": true, "dash": true, "source": true, ".": true,
+	"python": true, "python3": true, "ruby": true, "perl": true, "eval": true, "exec": true,
+}
+
+var commandEnd = strings.NewReplacer("&&", "\n", "||", "\n", ";", "\n")
+
+// command marks the files that a command line, run in dir, names. A file named beside an
+// interpreter, or started by its path, is one that runs as code.
 func (r *reader) command(dir, cmd string) {
-	for _, w := range words(cmd) {
-		if strings.HasPrefix(w, "-") {
-			continue
-		}
-		for _, p := range r.named([]string{dir}, w, scriptExts) {
-			r.mark(p, GroupRun)
+	n := 0
+	for _, line := range strings.Split(commandEnd.Replace(cmd), "\n") {
+		ws := words(line)
+		runs := slices.ContainsFunc(ws, func(w string) bool { return interpreters[path.Base(w)] || w == "." })
+		for i, w := range ws {
+			if n++; n%1024 == 0 && r.expired() {
+				return
+			}
+			if len(w) > maxWordBytes || strings.HasPrefix(w, "-") {
+				continue
+			}
+			for _, p := range r.named([]string{dir}, w, scriptExts) {
+				r.mark(p, GroupRun)
+				if runs || i == 0 && strings.HasPrefix(w, "./") {
+					for _, m := range r.byRel[p] {
+						m.exec = true
+					}
+				}
+			}
 		}
 	}
 }
@@ -98,7 +119,11 @@ func installHooks(scripts map[string]string) []Hook {
 
 func (r *reader) addHooks(dir string, scripts map[string]string) {
 	for _, h := range installHooks(scripts) {
-		if !slices.Contains(r.p.Hooks, h) {
+		if r.expired() {
+			return
+		}
+		if !r.hookSeen[h] {
+			r.hookSeen[h] = true
 			r.p.Hooks = append(r.p.Hooks, h)
 		}
 		r.command(dir, h.Command)
@@ -109,7 +134,10 @@ func (r *reader) addHooks(dir string, scripts map[string]string) {
 // package shipped inside it, whose install hooks run too.
 func (r *reader) packageJSON(m *member, text []byte) {
 	dir := path.Dir(m.rel)
-	root := dir == "."
+	root := dir == "." || slices.Contains(r.byRel["package.json"], m)
+	if root {
+		dir = "."
+	}
 	var man npmManifest
 	if err := json.Unmarshal(text, &man); err != nil {
 		// Only the manifests npm reads must be readable; test data need not be.
@@ -180,7 +208,7 @@ func (r *reader) planNPM() {
 	for _, m := range r.members {
 		base := strings.ToLower(path.Base(m.rel))
 		dir := path.Dir(m.rel)
-		if base == "package.json" && (dir == "." || strings.Contains("/"+dir+"/", "/node_modules/")) {
+		if base == "package.json" && (dir == "." || slices.Contains(r.byRel["package.json"], m) || strings.Contains("/"+dir+"/", "/node_modules/")) {
 			r.markMember(m, GroupRun)
 		}
 	}
@@ -199,8 +227,8 @@ func (r *reader) planNPM() {
 	r.mark("index.js", GroupImport)
 }
 
-// localRefs marks the files of the package that a file which runs names: a relative string, a
-// string with the name of a script, and in a shell script every word.
+// localRefs marks the files of the package that a file which runs names: a string with the
+// name of a file, and in a shell script every word.
 func (r *reader) localRefs(m *member, text []byte) {
 	dir := path.Dir(m.rel)
 	switch path.Ext(strings.ToLower(m.rel)) {
@@ -216,17 +244,9 @@ func (r *reader) localRefs(m *member, text []byte) {
 			}
 		}
 	}
-	for _, q := range quotedRe.FindAllSubmatch(text, -1) {
-		ref := string(q[1]) + string(q[2]) + string(q[3])
-		dirs := []string{dir}
-		if !strings.HasPrefix(ref, "./") && !strings.HasPrefix(ref, "../") {
-			if !codeExts[path.Ext(ref)] {
-				continue
-			}
-			dirs = append(dirs, ".")
-		}
-		for _, p := range r.named(dirs, ref, scriptExts) {
+	literals(text, func(ref string) {
+		for _, p := range r.resolve(dir, ref) {
 			r.mark(p, GroupRun)
 		}
-	}
+	})
 }

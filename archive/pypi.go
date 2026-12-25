@@ -8,11 +8,19 @@ import (
 )
 
 var (
-	pyImportRe = regexp.MustCompile(`(?m)(?:^|;)[ \t]*(?:from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[\w.*, \t]+)|import[ \t]+([\w., \t]+))`)
+	pyImportRe = regexp.MustCompile(`(?m)(?:^|;)[ \t]*(?:from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]+(\([^()]*\)?|[\w.*, \t]+)|import[ \t]+([\w., \t]+))`)
 	// pyLoadRe is a module loaded by its name as a string.
 	pyLoadRe      = regexp.MustCompile(`\b(?:__import__|import_module|run_module|run_path)\(\s*["']([\w./]+)["']`)
 	backendPathRe = regexp.MustCompile(`(?m)^\s*backend-path\s*=\s*\[([^\]]*)\]`)
 	buildSystemRe = regexp.MustCompile(`(?m)^\s*build-backend\s*=\s*["']([\w.]+)`)
+)
+
+// The longest module name and backend-path list that are followed. Ordinary code is far
+// below them.
+const (
+	maxModuleBytes = 255
+	maxModuleParts = 32
+	maxBackendDirs = 32
 )
 
 // buildHookScripts are scripts at the root of a source distribution that a build back end runs.
@@ -36,6 +44,14 @@ func headers(b []byte) []byte {
 // module marks the files that importing name, from a file in dir, would run: the module and the
 // __init__.py of every package on the way to it.
 func (r *reader) module(dir, name string) {
+	if len(name) > maxModuleBytes || strings.Count(strings.TrimLeft(name, "."), ".") >= maxModuleParts || r.expired() {
+		return
+	}
+	if key := dir + "\x00" + name; r.modules[key] {
+		return
+	} else {
+		r.modules[key] = true
+	}
 	level := len(name) - len(strings.TrimLeft(name, "."))
 	name = name[level:]
 	roots := []string{dir, ".", "src", "lib"}
@@ -63,6 +79,12 @@ func (r *reader) module(dir, name string) {
 // pyRefs marks the files of the package that a file which runs imports or names.
 func (r *reader) pyRefs(dir string, text []byte) {
 	for _, m := range pyImportRe.FindAllSubmatch(text, -1) {
+		if r.expired() {
+			return
+		}
+		if len(m[1]) > maxModuleBytes {
+			continue
+		}
 		if from := string(m[1]); from != "" {
 			r.module(dir, from)
 			for _, n := range strings.Split(strings.Trim(string(m[2]), "()"), ",") {
@@ -87,15 +109,11 @@ func (r *reader) pyRefs(dir string, text []byte) {
 			r.module(dir, string(m[1]))
 		}
 	}
-	for _, q := range quotedRe.FindAllSubmatch(text, -1) {
-		ref := string(q[1]) + string(q[2]) + string(q[3])
-		if !codeExts[path.Ext(ref)] {
-			continue
-		}
-		for _, p := range r.named([]string{dir, "."}, ref, []string{""}) {
+	literals(text, func(ref string) {
+		for _, p := range r.resolve(dir, ref) {
 			r.mark(p, GroupRun)
 		}
-	}
+	})
 }
 
 // planPyPI finds what runs at build time or at interpreter start and what an import loads.
@@ -138,7 +156,11 @@ func (r *reader) backend(pyproject []byte) {
 	if bp == nil {
 		return
 	}
-	for _, part := range strings.Split(string(bp[1]), ",") {
+	for i, part := range strings.SplitN(string(bp[1]), ",", maxBackendDirs+1) {
+		if i == maxBackendDirs || r.expired() {
+			r.cov().gap(Gap{Path: "", Reason: ReasonOverSizeLimit, Detail: "too many backend folders", CanRun: true})
+			return
+		}
 		dir := path.Clean(strings.Trim(strings.TrimSpace(part), `"'`))
 		if strings.HasPrefix(dir, "..") || strings.HasPrefix(dir, "/") {
 			continue

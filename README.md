@@ -44,6 +44,8 @@ and `DetectMarked` and `MatchMarked` treat only those lines as file boundaries.
 `pkg.Text("")` is the same files with plain headers, which does not change with the archive's
 checksum: use it to compare two releases. A compiled program counts as something that can run
 and was not read; it is listed in `pkg.Binaries` with its SHA-256.
+A file that code names in a quoted string is read whatever its ending. A name that is put
+together while the code runs, listed from a folder, decoded or downloaded cannot be known.
 
 ## Configuration: how the Go modules read it
 

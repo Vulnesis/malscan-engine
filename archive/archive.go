@@ -1,6 +1,10 @@
 // Package archive reads a package archive from a registry into the files a scan needs, and
 // records what it did and did not read.
 //
+// Which files run is read from the text. A name that code puts together while it runs, takes
+// from a folder listing, decodes or downloads cannot be known, and Complete does not speak
+// for it.
+//
 // Read takes the bytes of an npm tarball, a PyPI source distribution or a wheel. It reads in
 // memory only: nothing is written to disk and nothing from the archive is run. The files that
 // run at install or start come first, then the files an import loads, then the rest, each group
@@ -152,6 +156,9 @@ type File struct {
 	Size int64 // bytes in the archive
 	Cut  bool
 	Head int // with Cut, how many bytes of Data are the start of the file
+
+	rel  string // path below the package root
+	exec bool   // a command hands it to an interpreter
 }
 
 // Binary is a compiled program or byte code in the archive. It is not read as text.
@@ -194,6 +201,8 @@ type Coverage struct {
 	Links      int `json:"links,omitempty"`
 	Duplicates int `json:"duplicates,omitempty"` // names that occur again
 	OddNames   int `json:"odd_names,omitempty"`  // names that had to be cleaned
+
+	GlobalHeaders int `json:"global_headers,omitempty"` // tar headers that apply to what follows
 
 	// Complete is true only when everything that can run was read in full. Nothing else
 	// may be taken from an empty Gaps list.
@@ -279,7 +288,7 @@ func Read(ctx context.Context, data []byte, opts Options) (*Package, error) {
 		return p, nil
 	}
 	p.Coverage.Format = src.format()
-	r := &reader{p: p, src: src, limits: limits, opts: opts}
+	r := &reader{ctx: timed, p: p, src: src, limits: limits, opts: opts}
 	r.run()
 	if err := ctx.Err(); err != nil {
 		return nil, err
