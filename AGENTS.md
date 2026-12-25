@@ -127,8 +127,9 @@ and gated via `config.EcosystemConfig.Enabled`.
      `HOOK-INSTALLS-PACKAGE` is a trigger: it neither publishes nor blocks. `NeedsReview` returns it, so a
      scanner can hold the package for a person.
    - **A cargo config that a build script writes is evidence** (`detect/cargo_write.go`): the path that a
-     writing call is given is put together from the source. When no such call is found and a use of the path is
-     not known to be harmless, `CARGO-CONFIG-USE` asks for review (`detect/cargo_config.go`). Harmless are a
+     writing call is given is put together from the source. A config in `OUT_DIR` or in the folder of the crate serves
+     the build itself, so when every part of that path is known, `CARGO-CONFIG-USE` asks for review instead. It also
+     does when no such call is found and a use of the path is not known to be harmless (`detect/cargo_config.go`). Harmless are a
      comment, a printed text, a read, a question such as `exists()`, and a `rerun-if-changed` line.
    - **Exceptions read untrusted text, so they are bounded.** An exception reads the text a fixed number
      of times, and one that cannot finish keeps the finding. `detect/rule_limits_test.go` holds the cases that

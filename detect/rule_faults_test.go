@@ -47,6 +47,11 @@ func cargoFires(src string) bool {
 	return has(f, "CARGO-CONFIG-PERSISTENCE") || len(NeedsReview(f)) == 1 && !IsMaliciousCombined(f)
 }
 
+// cargoAsks reports whether the script is a question to a person, and is not malicious alone.
+func cargoAsks(src string) bool {
+	return cargoFires(src) && !cargoWrites(src)
+}
+
 func cargoUsed(src string) bool {
 	used, _ := cargoConfigUse(src)
 	return used
