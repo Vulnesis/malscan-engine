@@ -502,40 +502,114 @@ func IsCommentLine(line string) bool {
 var phpFunctionDeclRe = regexp.MustCompile(
 	`\bfunction\s+&?\s*(system|exec|shell_exec|passthru|proc_open|popen)\s*\(`)
 
-// schemeRE finds where an http(s) address starts; readHost reads its host.
+// schemeRE finds where an http(s) address starts; lineReader.host reads its host.
 var (
 	schemeRE = regexp.MustCompile(`(?i)https?://`)
 	// plainUserRE is a user name (and password) that no shell reads as more than one word.
 	plainUserRE = regexp.MustCompile(`^[A-Za-z0-9._~%+=:{}$-]*$`)
 	hostRE      = regexp.MustCompile(`^(?:\[[0-9A-Fa-f:.]*\]|[A-Za-z0-9._-]*)`)
-	// hostEndRE is what may follow a host that ends there: a port, the end, a shell or text
-	// delimiter, or closing quotes with one of those after them. A quote with more after it
-	// (`name''.other`) joins on to the name.
-	hostEndRE  = regexp.MustCompile("^(?::|$|[|;&),\\]}<>!]|\\\\[ntr](?:$|[^.])|(?:\\\\?[\"'`])+(?:\\.?$|[|;&),\\]}<>+:]))")
-	ipPrefixRE = regexp.MustCompile(`^(?:\d{1,3}\.){3}\d{1,3}`)
+	ipPrefixRE  = regexp.MustCompile(`^(?:\d{1,3}\.){3}\d{1,3}`)
+
+	// numberPortRE and localPortRE are what may follow a host's ":". An installer's port is a
+	// number. A local address may also have a template, a format verb, "*" or a variable.
+	numberPortRE = regexp.MustCompile(`^[0-9]*`)
+	localPortRE  = regexp.MustCompile("^(?:[0-9]+|\\{\\{[^{}@\"'`$\\\\]*\\}\\}|\\{[^{}@\"'`$\\\\\\s]*\\}|%d|\\*|" +
+		`\$\{([A-Za-z_]\w*)\}|\$\(([A-Za-z_]\w*)\)|\$([A-Za-z_]\w*))?`)
+	setNameRE = regexp.MustCompile(`([A-Za-z_]\w*)[ \t]*:?\+?=`)
+
+	quotesRE = regexp.MustCompile("^(?:\\\\?[\"'`])+")
+	// dottedAfterRE is punctuation with more of a dotted name straight after it.
+	dottedAfterRE = regexp.MustCompile("^[,}\\]!\"'`\\\\]+[\\pL\\pM\\pN_-]*\\.[\\pL\\pN]")
 )
 
-// readHost returns the host of the address whose text after "://" is rest. sure is false when
-// the host may not be the one a program would contact: a user name that holds shell syntax, or
-// text after the name that may belong to it.
-func readHost(rest string) (host string, sure bool) {
-	whole := rest
-	if i := strings.IndexAny(rest, "/?# \t\r\n"); i >= 0 {
-		rest = rest[:i]
-	}
+// lineReader reads the hosts of the addresses on one line. local says that the question is
+// whether an address is this machine or network, where a port may be left to run time.
+type lineReader struct {
+	line     string
+	local    bool
+	assigned map[string]bool // names given a value on the line; nil until asked
+}
+
+// host returns the host of the address whose text after "://" is rest, a suffix of the line.
+// sure is false when the host may not be the one a program would contact: a user name that
+// holds shell syntax, or text after the name that may belong to it.
+func (r *lineReader) host(rest string) (host string, sure bool) {
+	word := cutAtAny(rest, "/?# \t\r\n")
 	sure = true
-	if at := strings.LastIndexByte(rest, '@'); at >= 0 {
-		sure = plainUserRE.MatchString(rest[:at])
-		rest = rest[at+1:]
+	if at := strings.LastIndexByte(word, '@'); at >= 0 {
+		sure = plainUserRE.MatchString(word[:at])
+		rest, word = rest[at+1:], word[at+1:]
 	}
-	host = hostRE.FindString(rest)
-	after := rest[len(host):]
-	// A port made by a command may print the "@" of a user name, past a space.
-	if strings.HasPrefix(after, ":$(") || strings.HasPrefix(after, ":`") {
-		port, _, _ := strings.Cut(whole, "/")
-		sure = sure && !strings.Contains(port, "@")
+	host = hostRE.FindString(word)
+	tail := rest[len(host):]
+	if after, ok := strings.CutPrefix(tail, ":"); ok {
+		port, known := r.port(after)
+		sure = sure && known
+		tail = after[len(port):]
+		// A quoted part in place of a port may hold a space and then the "@" of a user name.
+		if port == "" && quotesRE.MatchString(tail) {
+			sure = sure && !strings.Contains(cutAtAny(rest, "/"), "@")
+		}
 	}
-	return host, sure && host != "" && hostEndRE.MatchString(after)
+	return host, sure && host != "" && endsHost(tail)
+}
+
+// port returns the port at the start of s, which may be empty. known is false when it is a
+// variable that the line itself gives a value.
+func (r *lineReader) port(s string) (port string, known bool) {
+	if !r.local {
+		return numberPortRE.FindString(s), true
+	}
+	m := localPortRE.FindStringSubmatch(s)
+	name := m[1] + m[2] + m[3]
+	if name == "" {
+		return m[0], true
+	}
+	if r.assigned == nil {
+		r.assigned = map[string]bool{}
+		for _, a := range setNameRE.FindAllStringSubmatch(r.line, -1) {
+			r.assigned[a[1]] = true
+		}
+	}
+	return m[0], !r.assigned[name]
+}
+
+// endsHost reports whether the host, and its port, end before tail: at the end, or at a shell
+// or text delimiter. A quote or punctuation with more of a name after it joins on to the host.
+func endsHost(tail string) bool {
+	s := cutAtAny(tail, "/?# \t\r\n")
+	if s == "" || s == "." || s == ":" {
+		return true
+	}
+	quotes := quotesRE.FindString(s)
+	if quotes != "" {
+		s = s[len(quotes):]
+		switch {
+		case s == "" || s == "." || s == ":":
+			return true
+		case s[0] == '+':
+			return len(s) < 2 || s[1] != '$' && s[1] != '`'
+		}
+	}
+	switch s[0] {
+	case '|', ';', '&', ')', '<', '>':
+		return true
+	case ',', '}', ']', '!':
+		return !dottedAfterRE.MatchString(s)
+	case '\\':
+		// `\n` in a string ends a line; a dot further on may mean the name goes on.
+		return quotes == "" && len(s) > 1 && strings.IndexByte("ntr", s[1]) >= 0 &&
+			!strings.Contains(cutAtAny(tail, "/ \t\r\n"), ".")
+	}
+	return false
+}
+
+// cutAtAny returns s up to the first of the bytes in chars.
+func cutAtAny(s, chars string) string {
+	if i := strings.IndexAny(s, chars); i >= 0 {
+		return s[:i]
+	}
+	return s
 }
 
 // suppressNonRoutableIPURL drops a P-RAW-IP-URL hit whose address is not routable.
@@ -556,9 +630,10 @@ func suppressNonRoutableIPURL(id, line string) bool {
 	}
 	// Every address on the line: a local one first says nothing about the next.
 	judged := false
+	reader := &lineReader{line: line, local: true}
 	for _, loc := range schemeRE.FindAllStringIndex(line, -1) {
 		rest := line[loc[1]:]
-		host, sure := readHost(rest)
+		host, sure := reader.host(rest)
 		// An address by name is not this rule's, unless it starts like one by number.
 		if !ipPrefixRE.MatchString(rest) && !ipPrefixRE.MatchString(host) {
 			continue
@@ -579,9 +654,10 @@ var bareHostRE = regexp.MustCompile("(?:^|[\\s;|&])[\"']?((?:[A-Za-z0-9-]+\\.)+[
 
 // lineHosts returns the hosts of the addresses on line: those with a scheme and, when there is
 // one, those written without. sure is false when any of them is in doubt.
-func lineHosts(line string) (hosts []string, sure bool) {
+func lineHosts(line string, local bool) (hosts []string, sure bool) {
+	reader := &lineReader{line: line, local: local}
 	for _, loc := range schemeRE.FindAllStringIndex(line, -1) {
-		host, ok := readHost(line[loc[1]:])
+		host, ok := reader.host(line[loc[1]:])
 		if !ok {
 			return nil, false
 		}
@@ -591,6 +667,10 @@ func lineHosts(line string) (hosts []string, sure bool) {
 		return nil, true
 	}
 	for _, m := range bareHostRE.FindAllStringSubmatch(line, -1) {
+		// An installer's port is a number, with or without a scheme.
+		if !local && strings.Contains(m[0], "$") {
+			return nil, false
+		}
 		hosts = append(hosts, m[1])
 	}
 	return hosts, true
@@ -611,7 +691,7 @@ func lineHosts(line string) (hosts []string, sure bool) {
 // never suppressed. raw.githubusercontent.com is deliberately not an installer host —
 // 98 OpenSSF-confirmed packages stage their payload there (see allow/installer.go).
 func suppressVendorInstaller(line string) bool {
-	hosts, sure := lineHosts(line)
+	hosts, sure := lineHosts(line, false)
 	if !sure || len(hosts) == 0 {
 		return false
 	}

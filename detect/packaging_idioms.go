@@ -150,7 +150,7 @@ func suppressLoopbackPost(line string) bool {
 	if !loopbackURLRE.MatchString(line) {
 		return false
 	}
-	hosts, sure := lineHosts(line)
+	hosts, sure := lineHosts(line, true)
 	if !sure {
 		return false
 	}
