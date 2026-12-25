@@ -704,11 +704,35 @@ var urlPathRE = regexp.MustCompile("^[^/\\s\"'`\\\\)\\]},;|]*(/[^\\s\"'`\\\\)\\]
 // webAddr is the host and the path of one address on a line.
 type webAddr struct{ host, path string }
 
+// urlPath returns the path of an address, given its text from the host on. A path that the
+// line goes on writing, after a quote or punctuation, gets a mark no listed path has.
 func urlPath(fromHost string) string {
-	if m := urlPathRE.FindStringSubmatch(fromHost); m != nil {
-		return m[1]
+	m := urlPathRE.FindStringSubmatchIndex(fromHost)
+	if m == nil || m[2] < 0 {
+		return ""
 	}
-	return ""
+	path := fromHost[m[2]:m[3]]
+	if !endsPath(fromHost[m[3]:]) {
+		return path + "\x00"
+	}
+	return path
+}
+
+// endsPath reports whether the word that holds an address ends where its path was cut.
+func endsPath(tail string) bool {
+	s := tail[len(quotesRE.FindString(tail)):]
+	if s == "" || s == "." {
+		return true
+	}
+	switch s[0] {
+	case ' ', '\t', '\r', '\n', '|', ';', '&', ')', '<', '>':
+		return true
+	case ',', ']', '}', '!', ':':
+		return len(s) == 1 || strings.IndexByte(" \t\r\n\"'`", s[1]) >= 0
+	case '\\':
+		return len(s) > 1 && strings.IndexByte("ntr", s[1]) >= 0
+	}
+	return false
 }
 
 // lineHosts returns the addresses on line: those with a scheme and, when there is one, those
