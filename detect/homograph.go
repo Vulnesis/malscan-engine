@@ -34,6 +34,10 @@ var urlHostRE = regexp.MustCompile("(?i)\\b(?:https?|ftp|git)://(?:[^/\\s\"'`?#]
 // the name after the "@", which urlHostRE reads.
 var leadHostRE = regexp.MustCompile("(?i)\\b(?:https?|ftp|git)://([^/\\s\"'`?#:;|&,<>()@]+)(?::[0-9]*)?[;|&,<>][^/\\s\"'`?#]*@")
 
+// leadNameRE is leadHostRE for the homograph check, which asks only whether a name is a
+// look-alike: any character that no host name holds may end the name.
+var leadNameRE = regexp.MustCompile("(?i)\\b(?:https?|ftp|git)://([\\pL\\pM\\pN._-]+)(?::[0-9]*)?[^\\pL\\pM\\pN._:@/\\s\"'`?#-][^/\\s\"'`?#]*@")
+
 // letterScript names the Unicode script of a letter rune (for the mixed-script
 // check), or "" for non-letters (digits, hyphen, dot — which carry no script).
 func letterScript(r rune) string {
@@ -142,7 +146,7 @@ func analyzeHomograph(ctx *PackageContext) []Finding {
 // the comment guard and the per-rule suppressors (suppressLine) keep: documentation ABOUT a
 // spoof is not one.
 func scanLine(line, surface string, out *[]Finding, seenMixed, seenPuny *bool) {
-	ms := append(urlHostRE.FindAllStringSubmatch(line, -1), leadHostRE.FindAllStringSubmatch(line, -1)...)
+	ms := append(urlHostRE.FindAllStringSubmatch(line, -1), leadNameRE.FindAllStringSubmatch(line, -1)...)
 	if len(ms) == 0 {
 		return
 	}

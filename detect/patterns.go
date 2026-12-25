@@ -553,8 +553,10 @@ func (r *lineReader) host(rest string) (host string, sure bool) {
 			sure = sure && !strings.Contains(cutAtAny(rest, "/"), "@")
 		}
 	}
-	// After a port number only an expansion or a written "@" can still give another host.
-	ended := endsHost(tail) || numbered && !strings.ContainsAny(cutAtAny(tail, "/?# \t\r\n"), "@$`")
+	// After the port number of a local address, only an expansion, an escape or a written "@"
+	// can still give another host.
+	ended := endsHost(tail) ||
+		r.local && numbered && !strings.ContainsAny(cutAtAny(tail, "/?# \t\r\n"), "@$`\\")
 	return host, sure && host != "" && ended
 }
 

