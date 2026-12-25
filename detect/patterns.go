@@ -508,11 +508,10 @@ var (
 	// plainUserRE is a user name (and password) that no shell reads as more than one word.
 	plainUserRE = regexp.MustCompile(`^[A-Za-z0-9._~%+=:{}$-]*$`)
 	hostRE      = regexp.MustCompile(`^(?:\[[0-9A-Fa-f:.]*\]|[A-Za-z0-9._-]*)`)
-	// hostEndRE is what may follow a host that ends there: a port, then the end, a shell or
-	// text delimiter, or closing quotes with one of those after them. A quote with more after
-	// it (`name''.other`) joins on to the name.
-	hostEndRE = regexp.MustCompile("^(?::(?:\\d+|\\$\\w+|\\$\\{[^}]*\\}|\\{[^}]*\\}|%[ds])?)?" +
-		"(?:$|[|;&),\\]}<>]|\\\\[ntr](?:$|[^.])|(?:\\\\?[\"'`])+(?:\\.?$|[|;&),\\]}<>+:]))")
+	// hostEndRE is what may follow a host that ends there: a port, the end, a shell or text
+	// delimiter, or closing quotes with one of those after them. A quote with more after it
+	// (`name''.other`) joins on to the name.
+	hostEndRE  = regexp.MustCompile("^(?::|$|[|;&),\\]}<>!]|\\\\[ntr](?:$|[^.])|(?:\\\\?[\"'`])+(?:\\.?$|[|;&),\\]}<>+:]))")
 	ipPrefixRE = regexp.MustCompile(`^(?:\d{1,3}\.){3}\d{1,3}`)
 )
 
@@ -520,6 +519,7 @@ var (
 // the host may not be the one a program would contact: a user name that holds shell syntax, or
 // text after the name that may belong to it.
 func readHost(rest string) (host string, sure bool) {
+	whole := rest
 	if i := strings.IndexAny(rest, "/?# \t\r\n"); i >= 0 {
 		rest = rest[:i]
 	}
@@ -529,7 +529,13 @@ func readHost(rest string) (host string, sure bool) {
 		rest = rest[at+1:]
 	}
 	host = hostRE.FindString(rest)
-	return host, sure && host != "" && hostEndRE.MatchString(rest[len(host):])
+	after := rest[len(host):]
+	// A port made by a command may print the "@" of a user name, past a space.
+	if strings.HasPrefix(after, ":$(") || strings.HasPrefix(after, ":`") {
+		port, _, _ := strings.Cut(whole, "/")
+		sure = sure && !strings.Contains(port, "@")
+	}
+	return host, sure && host != "" && hostEndRE.MatchString(after)
 }
 
 // suppressNonRoutableIPURL drops a P-RAW-IP-URL hit whose address is not routable.

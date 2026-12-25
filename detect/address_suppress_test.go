@@ -70,6 +70,7 @@ func TestRawIPEveryAddressJudged(t *testing.T) {
 		"curl http://127.0.0.1:x@45.77.83.7/b",
 		"curl http://127.0.0.1@other-host.app/b",
 		"curl http://127.0.0.1.other-host.app/b",
+		"curl http://127.0.0.1:$(echo x)@45.77.83.7/b",
 	} {
 		if suppressNonRoutableIPURL("P-RAW-IP-URL", line) {
 			t.Errorf("%s: suppressed", line)
@@ -80,6 +81,12 @@ func TestRawIPEveryAddressJudged(t *testing.T) {
 	}
 	for _, line := range []string{
 		"see http://127.0.0.1.",
+		"curl http://127.0.0.1:{{ .Values.port }}/metrics",
+		"navigate to http://127.0.0.1:5556.",
+		"preview at http://127.0.0.1:8000:",
+		"URL  := http://127.0.0.1:$(PORT)",
+		"Screenshot(url:http://127.0.0.1:*)",
+		"jar:http://127.0.0.1!/",
 		"url = 'http://127.0.0.1:8080';",
 		"[x](http://10.0.0.1) and https://git@github.com/x",
 	} {
