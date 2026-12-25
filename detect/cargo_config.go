@@ -148,7 +148,9 @@ func cargoConfigUse(src string) (used, written bool) {
 	used = r.used(src)
 	if r.ready {
 		r.left = cargoWork
-		written = r.writesCargoConfig()
+		var own bool
+		written, own = r.writesCargoConfig()
+		used = used || own
 	}
 	return used || written, written
 }

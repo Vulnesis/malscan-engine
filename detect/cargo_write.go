@@ -10,10 +10,35 @@ import (
 // each of them is given. The answer is a list of texts in which "?" stands for a part that is not known.
 // It names a cargo config only when the script itself puts that path together.
 
+// rustOwn stands for the folders that belong to the build of the crate: OUT_DIR and CARGO_MANIFEST_DIR. No path
+// can hold this byte.
+const rustOwn = "\x00"
+
+const (
+	cargoWord    = `["']*(?:[^\s"'|;&<>]*[/\\?])?\.cargo[/\\]+config(?:\.toml)?["']*`
+	cargoWordEnd = `\s*(?:$|[\n;&|])`
+	// The tools that write to the file they are given.
+	cargoTools = `\b(?:cp|mv|install|ln)\s[^|;&\n]*\s` + cargoWord + cargoWordEnd +
+		`|\bsed\s(?:[^\n]*\s)?(?:-\w*i|--in-place)[^\n]*\s` + cargoWord + cargoWordEnd +
+		`|\b(?:curl|wget)\s(?:[^\n]*\s)?(?:-\w*[oO]|--output|--output-document)[=\s]*` + cargoWord + `(?:\s|` + cargoWordEnd + `)`
+)
+
 var (
 	cargoTargetRE = regexp.MustCompile(`(?:^|[/\\?])\.cargo[/\\]+config(?:\.toml)?$`)
-	// cargoShellRE is a shell command that writes to the path.
-	cargoShellRE = regexp.MustCompile(`(?:>|\btee\s+(?:-a\s+)?|\b(?:cp|mv|install|ln)\s[^|;&\n]*\s)\s*["']*(?:[^\s"'|;&<>]*[/\\?])?\.cargo[/\\]+config(?:\.toml)?["']*\s*(?:$|[\n;&|])`)
+	// cargoShellRE is a shell command that writes to the path, or a line of Python or PowerShell that does.
+	cargoShellRE = regexp.MustCompile("(?:>|\\btee\\s+(?:-a\\s+)?)\\s*" + cargoWord + cargoWordEnd + "|" + cargoTools +
+		`|(?i:\b(?:Set-Content|Add-Content|Out-File)\s+(?:-(?:Force|Append|NoNewline|Encoding\s+\w+|Path|FilePath|LiteralPath)\s+)*|-OutFile\s+|::(?:Write|Append)All\w+\(\s*)` + cargoWord +
+		`|\bopen\(\s*(?:[\w.]+\(\s*)?` + cargoWord + `\s*\)?\s*,\s*(?:mode\s*=\s*)?["'][wax]`)
+	// cargoToolRE is the same for the words of one command.
+	cargoToolRE = regexp.MustCompile(`^(?:\S*/)?(?:tee\s(?:\S+\s)*` + cargoWord + `(?:\s|$)|` + cargoTools + `)`)
+	// rustOwnRE is a path in a folder that belongs to the build: every part of it is known.
+	rustOwnRE = regexp.MustCompile(rustOwn + `(?:[/\\]+[\w@%+=.,-]+)*[/\\]+\.cargo[/\\]+config(?:\.toml)?`)
+	// rustOwnDirRE is the .cargo folder in such a place.
+	rustOwnDirRE = regexp.MustCompile(rustOwn + `[^\s"']*[/\\]\.cargo[/\\]*["']*(?:\s|$)`)
+	// rustLinkRE is a word of a command that makes one folder stand for another.
+	rustLinkRE = regexp.MustCompile(`(?i)\b(?:ln|mklink|junction|SymbolicLink|mount)\b`)
+	// rustLinkNames are functions that do that, or that change what the environment says.
+	rustLinkNames = wordSet(`symlink symlink_dir symlink_file soft_link hard_link junction set_var setenv putenv`)
 	// rustWriteOpenRE is a chain, without spaces, that opens a file for writing.
 	rustWriteOpenRE = regexp.MustCompile(`(?:OpenOptions::new|File::options)\(\).*\.(?:write|append|create|create_new|truncate)\(true\)`)
 	rustOpenRE      = regexp.MustCompile(`(?:OpenOptions::new|File::options)\(\)`)
@@ -30,7 +55,11 @@ var (
 	rustSameFns = wordSet(`Some Ok Path::new PathBuf::from OsStr::new OsString::from String::from Box::new Arc::new Rc::new
 		Vec::from fs::canonicalize iter::once Cow::from Cow::Borrowed Cow::Owned`)
 	rustPickMethods = wordSet(`find filter filter_map nth get first last next pop min max skip take`)
-	rustCopyTools   = wordSet(`cp mv install ln tee`)
+	// Variables that cargo sets to a plain name.
+	cargoNames     = wordSet(`CARGO_PKG_NAME CARGO_PKG_VERSION CARGO_CRATE_NAME PROFILE TARGET HOST`)
+	rustLeaveWords = wordSet(`return continue break`)
+	rustLeaveCalls = wordSet(`panic unreachable todo unimplemented bail`)
+	rustUnescape   = strings.NewReplacer(`\\`, `\\`, `\"`, `"`, `\'`, `'`, `\n`, "\n", `\t`, "\t")
 )
 
 // rustBinding is a place that gives a name to a value. It holds for the tokens from "from" to "end".
@@ -56,30 +85,38 @@ type rustWriter struct {
 	known   map[rustRange][]string
 	busy    map[rustRange]bool
 	depth   int
+	async   map[string]bool // names from an async copy of the standard library
+	loose   map[string]bool // names that are handed on, not only called
+	lent    map[string]bool // names that something else can change
+	lost    bool            // a value went past a bound
+	linked  bool            // a folder can stand for another one
+	own     bool            // a call writes a cargo config in a folder of the build itself
 }
 
 // Bounds for hostile text. A value that goes past one of them is not known.
 const (
-	rustValues = 24
+	rustValues = 40
 	rustDepth  = 60
 	rustText   = 400
 )
 
-// writesCargoConfig reports whether a call in the script writes a cargo config. The tokens, their brackets
-// and the functions have been read before.
-func (r *rustReader) writesCargoConfig() bool {
+// writesCargoConfig reports whether a call in the script writes a cargo config. A config that is known to be
+// in OUT_DIR or in the folder of the crate serves the build itself: then only own is set. The tokens, their
+// brackets and the functions have been read before.
+func (r *rustReader) writesCargoConfig() (written, own bool) {
 	w := &rustWriter{rustReader: r, names: map[string][]rustBinding{}, calls: map[string][]int{}, changes: map[string][]int{},
-		returns: map[int][]int{}, open: map[int]int{}, alias: map[string]string{}, known: map[rustRange][]string{}, busy: map[rustRange]bool{}}
+		returns: map[int][]int{}, open: map[int]int{}, alias: map[string]string{}, known: map[rustRange][]string{}, busy: map[rustRange]bool{},
+		async: map[string]bool{}, loose: map[string]bool{}, lent: map[string]bool{}}
 	w.collect()
 	for i := 0; i < len(r.toks) && r.left > 0; i++ {
 		r.left--
 		if end := w.testModule(i); end > i {
 			i = end
 		} else if r.kind(i) == 'i' && w.writesAt(i) {
-			return r.left > 0
+			return r.left > 0, false
 		}
 	}
-	return false
+	return w.own && (w.lost || w.linked) && r.left > 0, w.own
 }
 
 // testModule returns the end of the module that is marked #[cfg(test)] or #[cfg(all(test, ...))] at token i, or -1. Cargo does not
@@ -168,6 +205,8 @@ func (w *rustWriter) collect() {
 	}
 	for i := 0; i < len(w.toks) && w.left > 0; i++ {
 		w.left--
+		w.linked = w.linked || w.kind(i) == 's' && rustLinkRE.MatchString(w.toks[i].text) ||
+			w.kind(i) == 'i' && (rustLinkNames[w.toks[i].text] || w.is(i, "ref") && w.is(i+1, "mut"))
 		if w.kind(i) == 'o' && w.is(i, "|") {
 			stop, n := w.toks[i].match, 0
 			end := w.skipTo(stop+1, ",", ";", "=>")
@@ -248,15 +287,23 @@ func (w *rustWriter) collect() {
 		case name == "return":
 			w.returns[w.toks[i].fn] = append(w.returns[w.toks[i].fn], i)
 		case name == "use":
-			std := w.is(i+1, "std") || w.is(i+1, "fs_err") || w.is(i+1, "::") && w.is(i+2, "std")
+			async := w.is(i+1, "tokio") || w.is(i+1, "async_std")
+			std := async || w.is(i+1, "std") || w.is(i+1, "fs_err") || w.is(i+1, "::") && w.is(i+2, "std")
 			for i++; i < len(w.toks) && !w.is(i, ";"); i++ {
 				if w.left--; w.is(i, "as") && std {
 					w.alias[w.text(i+1)] = w.text(i - 1)
+				} else if async && w.kind(i) == 'i' {
+					w.async[w.toks[i].text] = true
 				}
 			}
 		case w.ident(i):
 			if w.is(i+1, "(") || w.is(i+1, "::") && w.is(i+2, "<") {
 				w.calls[name] = append(w.calls[name], i)
+			} else if !w.bound[i] && !w.is(i-1, ".") && !w.is(i-1, "let") && !w.is(i-1, "fn") {
+				w.loose[name] = true
+			}
+			if w.toks[i].macro || w.is(i-1, "mut") && w.is(i-2, "&") || w.is(i+1, ".") && (strings.Contains(w.text(i+2), "mut") || w.is(i+2, "replace")) {
+				w.lent[name] = true
 			}
 			if !w.is(i-1, ".") && !w.bound[i] && (w.is(i+1, ".") && w.is(i+3, "(") && rustChanges[w.text(i+2)] || w.is(i+1, "=") || w.is(i+1, "+=")) {
 				w.changes[name] = append(w.changes[name], i)
@@ -301,9 +348,9 @@ func (w *rustWriter) stdName(first, last int) string {
 	if last == first {
 		if to, ok := w.alias[name]; ok {
 			name = to
-		} else if w.other[name] || len(w.fns[name]) > 0 || w.vars[name] {
+		} else if w.other[name] && !w.async[name] || len(w.fns[name]) > 0 || w.vars[name] {
 			return ""
-		} else if !w.std[name] {
+		} else if !w.std[name] && !w.async[name] {
 			return name
 		}
 		for _, m := range []string{"fs::", "env::", "iter::"} {
@@ -316,10 +363,10 @@ func (w *rustWriter) stdName(first, last int) string {
 	q := w.text(last - 2)
 	if to, ok := w.alias[q]; ok {
 		q = to
-	} else if w.other[q] {
+	} else if w.other[q] && !w.async[q] {
 		return ""
 	}
-	if last-first > 2 && (!rustStdNames[w.text(first)] || w.other[w.text(first)] && w.alias[w.text(first)] == "") {
+	if last-first > 2 && !w.is(first, "tokio") && !w.is(first, "async_std") && (!rustStdNames[w.text(first)] || w.other[w.text(first)] && w.alias[w.text(first)] == "") {
 		return ""
 	}
 	return q + "::" + name
@@ -339,7 +386,32 @@ func (w *rustWriter) flat(i, j int) string {
 	return b.String()
 }
 
-func isCargoTarget(v []string) bool { return slices.ContainsFunc(v, cargoTargetRE.MatchString) }
+// isTarget reports whether one of the texts is a cargo config outside the folders of the build.
+func (w *rustWriter) isTarget(v []string) bool { return w.matches(v, cargoTargetRE) }
+
+func (w *rustWriter) matches(v []string, re *regexp.Regexp) bool {
+	for _, s := range v {
+		if w.left--; !re.MatchString(s) {
+			continue
+		}
+		s = rustOwnRE.ReplaceAllStringFunc(s, func(p string) string {
+			if strings.Contains(p, "..") {
+				return p
+			}
+			return "own"
+		})
+		if re.MatchString(s) {
+			return true
+		}
+		w.own = true
+	}
+	return false
+}
+
+// handsOn notes that the .cargo folder of the build is given to a call that can put it elsewhere.
+func (w *rustWriter) handsOn(v []string) {
+	w.linked = w.linked || slices.ContainsFunc(v, rustOwnDirRE.MatchString)
+}
 
 // writesAt reports whether the name at token i is that of a call that writes a cargo config.
 func (w *rustWriter) writesAt(i int) bool {
@@ -352,12 +424,18 @@ func (w *rustWriter) writesAt(i int) bool {
 	}
 	name := w.toks[i].text
 	if !w.is(i-1, ".") {
+		if name == "new" && w.is(i-2, "Command") {
+			return w.commandWrites(i, open)
+		}
 		n, ok := rustWriteFns[w.stdName(w.pathStart(i), i)]
 		if !ok {
 			return false
 		}
 		args := w.args(open)
-		return n < len(args) && isCargoTarget(w.value(args[n]))
+		if n == 1 && len(args) > 0 {
+			w.handsOn(w.value(args[0]))
+		}
+		return n < len(args) && w.isTarget(w.value(args[n]))
 	}
 	switch name {
 	case "open", "persist", "persist_noclobber", "arg", "args":
@@ -373,15 +451,13 @@ func (w *rustWriter) writesAt(i int) bool {
 	}
 	switch name {
 	case "open":
-		return !w.other["OpenOptions"] && !w.other["File"] && w.opensToWrite(from, i-1) && isCargoTarget(w.value(args[0]))
+		return !w.other["OpenOptions"] && !w.other["File"] && w.opensToWrite(from, i-1) && w.isTarget(w.value(args[0]))
 	case "arg", "args":
 		v := w.value(args[0])
-		if slices.ContainsFunc(v, cargoShellRE.MatchString) {
-			return true
-		}
-		return isCargoTarget(v) && w.copyTool(from, i, open)
+		w.handsOn(v)
+		return w.matches(v, cargoShellRE)
 	}
-	return w.contains("tempfile") && isCargoTarget(w.value(args[0]))
+	return w.contains("tempfile") && w.isTarget(w.value(args[0]))
 }
 
 func (w *rustWriter) contains(name string) bool {
@@ -401,32 +477,49 @@ func (w *rustWriter) opensToWrite(from, end int) bool {
 	return false
 }
 
-// copyTool reports whether the last argument of the command that starts at from is the one in the bracket at
-// open, and the command writes to its last argument.
-func (w *rustWriter) copyTool(from, i, open int) bool {
-	for k := from; k < i; k++ {
-		if w.left--; w.is(k, "Command") && w.is(k+1, "::") && w.is(k+2, "new") && w.is(k+3, "(") {
-			next := w.toks[open].match + 1
-			if w.is(next, ".") && (w.is(next+1, "arg") || w.is(next+1, "args")) {
-				return false
+// commandWrites reports whether the command that is made at token i is a tool that writes the config. The words
+// of the command are read from the calls that follow.
+func (w *rustWriter) commandWrites(i, open int) bool {
+	var words strings.Builder
+	add := func(v []string) {
+		word := "?"
+		if len(v) > 0 {
+			word = v[0]
+		}
+		if k := slices.IndexFunc(v, func(s string) bool { return cargoTargetRE.MatchString(s) && !rustOwnRE.MatchString(s) }); k >= 0 {
+			word = v[k]
+		} else if k := slices.IndexFunc(v, cargoTargetRE.MatchString); k >= 0 {
+			word = v[k]
+		}
+		words.WriteString(" " + strings.Join(strings.Fields(word), "_"))
+	}
+	for k := w.toks[open].match + 1; w.is(k, ".") && w.is(k+2, "(") && words.Len() < cargoTextLimit/64; k = w.toks[k+2].match + 1 {
+		w.left--
+		switch args := w.args(k + 2); {
+		case len(args) != 1:
+		case w.is(k+1, "arg"):
+			add(w.value(args[0]))
+		case w.is(k+1, "args"):
+			from := args[0].from
+			for w.is(from, "&") {
+				from++
 			}
-			last := w.args(open)[0]
-			if w.is(i, "args") {
-				for last.from < last.to && w.is(last.from, "&") {
-					last.from++
-				}
-				if !w.is(last.from, "[") {
-					return false
-				}
-				list := w.args(last.from)
-				if len(list) == 0 || !isCargoTarget(w.value(list[len(list)-1])) {
-					return false
-				}
+			if w.is(from, "vec") && w.is(from+1, "!") {
+				from += 2
 			}
-			return slices.ContainsFunc(w.value(rustRange{k + 4, w.toks[k+3].match}), func(s string) bool { return rustCopyTools[s] })
+			if !w.is(from, "[") {
+				add(w.value(args[0]))
+				continue
+			}
+			for _, x := range w.args(from) {
+				add(w.value(x))
+			}
 		}
 	}
-	return false
+	if !strings.Contains(words.String(), "config") {
+		return false
+	}
+	return w.matches(w.mapText(w.value(rustRange{open + 1, w.toks[open].match}), func(s string) string { return s + words.String() }), cargoToolRE)
 }
 
 // binding returns what gives the name at token i its value there, or nil.
@@ -446,12 +539,13 @@ func (w *rustWriter) bindingOf(name string, i int) *rustBinding {
 	return best
 }
 
-func textsOf(a, b []string) []string {
+func (w *rustWriter) textsOf(a, b []string) []string {
 	for _, s := range b {
-		if len(a) >= rustValues {
-			break
-		}
 		if !slices.Contains(a, s) {
+			if len(a) >= rustValues {
+				w.lost = true
+				break
+			}
 			a = append(a[:len(a):len(a)], s)
 		}
 	}
@@ -459,15 +553,15 @@ func textsOf(a, b []string) []string {
 }
 
 // combine joins every text of a with every text of b.
-func combine(a, b []string, f func(a, b string) string) []string {
+func (w *rustWriter) combine(a, b []string, f func(a, b string) string) []string {
 	var out []string
 	for _, x := range a {
 		for _, y := range b {
 			s := f(x, y)
 			if len(s) > rustText {
-				s = "?"
+				s, w.lost = "?", true
 			}
-			out = textsOf(out, []string{s})
+			out = w.textsOf(out, []string{s})
 		}
 	}
 	return out
@@ -488,8 +582,8 @@ func upPath(s string) string {
 	return "?"
 }
 
-func mapText(v []string, f func(string) string) []string {
-	return combine(v, []string{""}, func(a, _ string) string { return f(a) })
+func (w *rustWriter) mapText(v []string, f func(string) string) []string {
+	return w.combine(v, []string{""}, func(a, _ string) string { return f(a) })
 }
 
 var notKnown = []string{"?"}
@@ -500,6 +594,7 @@ func (w *rustWriter) value(x rustRange) []string {
 		return v
 	}
 	if w.left -= 4; w.left <= 0 || w.depth > rustDepth || w.busy[x] {
+		w.lost = w.lost || w.depth > rustDepth
 		return notKnown
 	}
 	w.busy[x] = true
@@ -529,12 +624,17 @@ func (w *rustWriter) read(i, end int) []string {
 			if !w.is(o, "{") || o >= end {
 				return nil
 			}
-			v = textsOf(v, w.block(o))
+			if !w.leaves(rustRange{o, w.toks[o].match + 1}) {
+				v = w.textsOf(v, w.alternative(w.block(o)))
+			}
 			if i = w.toks[o].match + 1; !w.is(i, "else") {
 				return w.rest(i, end, v)
 			}
 			if i++; w.is(i, "{") {
-				return w.rest(w.toks[i].match+1, end, textsOf(v, w.block(i)))
+				if !w.leaves(rustRange{i, w.toks[i].match + 1}) {
+					v = w.textsOf(v, w.alternative(w.block(i)))
+				}
+				return w.rest(w.toks[i].match+1, end, v)
 			}
 		}
 		return v
@@ -550,7 +650,9 @@ func (w *rustWriter) read(i, end int) []string {
 				break
 			}
 			stop := w.armEnd(arrow + 1)
-			v = textsOf(v, w.value(rustRange{arrow + 1, stop}))
+			if x := (rustRange{arrow + 1, stop}); !w.leaves(x) {
+				v = w.textsOf(v, w.value(x))
+			}
 			if k = stop; w.is(k, ",") {
 				k++
 			}
@@ -589,11 +691,42 @@ func (w *rustWriter) read(i, end int) []string {
 	return w.chain(i, end)
 }
 
+// alternative keeps a value that is not known as one of several.
+func (w *rustWriter) alternative(v []string) []string {
+	if len(v) == 0 {
+		return notKnown
+	}
+	return v
+}
+
+// leaves reports whether the expression gives no value, because it ends the function, the loop or the program.
+func (w *rustWriter) leaves(x rustRange) bool {
+	i := x.from
+	if w.is(i, "{") && w.toks[i].match+1 >= x.to { // its last statement
+		end := w.toks[i].match
+		for k := i + 1; k < end; k++ {
+			if w.left--; w.kind(k) == 'o' {
+				k = w.toks[k].match
+			} else if w.is(k, ";") && k+1 < end {
+				i = k
+			}
+		}
+		i++
+	}
+	if rustLeaveWords[w.text(i)] || rustLeaveCalls[w.text(i)] && w.is(i+1, "!") && !w.macros[w.text(i)] {
+		return true
+	}
+	if w.is(i, "std") && w.is(i+1, "::") {
+		i += 2
+	}
+	return w.is(i, "process") && w.is(i+2, "exit") && !w.other["process"]
+}
+
 func (w *rustWriter) add(v []string, x rustRange) []string {
 	if v == nil {
 		return w.value(x)
 	}
-	return combine(v, w.value(x), func(a, b string) string { return a + b })
+	return w.combine(v, w.value(x), func(a, b string) string { return a + b })
 }
 
 // rest goes on after a block that ends before i: with calls on its value, or with what follows a statement.
@@ -627,7 +760,7 @@ func (w *rustWriter) block(open int) []string {
 func (w *rustWriter) chain(i, end int) []string {
 	switch {
 	case w.kind(i) == 's':
-		return w.after(i, i+1, end, []string{w.toks[i].text})
+		return w.after(i, i+1, end, []string{rustUnescape.Replace(w.toks[i].text)})
 	case w.is(i, "("):
 		args := w.args(i)
 		if len(args) != 1 {
@@ -668,7 +801,7 @@ func (w *rustWriter) chain(i, end int) []string {
 func (w *rustWriter) list(open int) []string {
 	var v []string
 	for _, x := range w.args(open) {
-		v = textsOf(v, w.value(x))
+		v = w.textsOf(v, w.value(x))
 	}
 	return v
 }
@@ -681,8 +814,14 @@ func (w *rustWriter) constant(name string) []string {
 }
 
 func cargoEnv(v []string) []string {
-	if len(v) == 1 && v[0] == "CARGO_HOME" {
+	switch {
+	case len(v) != 1:
+	case v[0] == "CARGO_HOME":
 		return []string{"?/.cargo"}
+	case v[0] == "OUT_DIR" || v[0] == "CARGO_MANIFEST_DIR":
+		return []string{rustOwn}
+	case cargoNames[v[0]]:
+		return []string{"name"}
 	}
 	return nil
 }
@@ -702,14 +841,14 @@ func (w *rustWriter) macro(name string, open int) []string {
 	case "concat":
 		v := []string{""}
 		for _, a := range args {
-			v = combine(v, w.value(a), func(a, b string) string { return a + b })
+			v = w.combine(v, w.value(a), func(a, b string) string { return a + b })
 		}
 		return v
 	case "format":
 		if len(args) == 0 || w.kind(args[0].from) != 's' {
 			return nil
 		}
-		text, named := w.toks[args[0].from].text, map[string]rustRange{}
+		text, named := rustUnescape.Replace(w.toks[args[0].from].text), map[string]rustRange{}
 		var plain []rustRange
 		for _, a := range args[1:] {
 			if w.kind(a.from) == 'i' && w.is(a.from+1, "=") {
@@ -747,10 +886,10 @@ func (w *rustWriter) macro(name string, open int) []string {
 				}
 			}
 			lead := text[at:m[0]]
-			v = combine(v, part, func(a, b string) string { return a + lead + b })
+			v = w.combine(v, part, func(a, b string) string { return a + lead + b })
 			at = m[1]
 		}
-		return mapText(v, func(s string) string { return s + text[at:] })
+		return w.mapText(v, func(s string) string { return s + text[at:] })
 	}
 	return nil
 }
@@ -798,7 +937,7 @@ func (w *rustWriter) result(f int) []string {
 	}
 	v := w.block(open)
 	for _, i := range w.returns[f] {
-		v = textsOf(v, w.value(rustRange{i + 1, w.skipTo(i+1, ";", ",")}))
+		v = w.textsOf(v, w.value(rustRange{i + 1, w.skipTo(i+1, ";", ",")}))
 	}
 	return v
 }
@@ -827,20 +966,41 @@ func (w *rustWriter) variable(name string, i int) []string {
 	if len(v) == 0 {
 		v = notKnown
 	}
+	again := w.lent[name]
 	for _, c := range w.changes[name] {
 		if w.left -= 2; w.left <= 0 {
 			return nil
 		}
-		if c <= d.from || c >= i || w.bindingOf(name, c) != d {
+		if c <= d.from || w.bindingOf(name, c) != d {
+			continue
+		}
+		if op := w.text(c + 2); c > i || w.is(c+1, "=") || op != "push" && op != "push_str" && op != "set_file_name" {
+			again = again || w.together(c, i, d.from)
+		}
+		if c >= i {
 			continue
 		}
 		next := w.changed(v, c, list)
 		if around := w.toks[c].parent; around >= 0 && w.toks[around].match < i && !(w.is(around-1, "unsafe")) {
-			next = textsOf(next, v) // only on some ways to here
+			next = w.textsOf(next, v) // only on some ways to here
 		}
 		v = next
 	}
+	if again {
+		v = w.mapText(v, func(s string) string { return strings.ReplaceAll(s, rustOwn, "?") })
+	}
 	return v
+}
+
+// together reports whether tokens a and b are in one pair of brackets that opens after token from, so that a
+// loop can come to both more than once.
+func (w *rustWriter) together(a, b, from int) bool {
+	for o := w.toks[a].parent; o > from; o = w.toks[o].parent {
+		if w.left--; o < b && b < w.toks[o].match {
+			return true
+		}
+	}
+	return false
 }
 
 // changed returns the value after the change at token c.
@@ -850,7 +1010,7 @@ func (w *rustWriter) changed(v []string, c int, list bool) []string {
 		if w.is(c+1, "=") {
 			return x
 		}
-		return combine(v, x, func(a, b string) string { return a + b })
+		return w.combine(v, x, func(a, b string) string { return a + b })
 	}
 	args := w.args(c + 3)
 	var arg []string
@@ -862,17 +1022,17 @@ func (w *rustWriter) changed(v []string, c int, list bool) []string {
 		if len(v) == 1 && v[0] == "" {
 			return arg
 		}
-		return textsOf(v, arg)
+		return w.textsOf(v, arg)
 	case list:
 		return v
 	case name == "push":
-		return combine(v, arg, joinPath)
+		return w.combine(v, arg, joinPath)
 	case name == "push_str":
-		return combine(v, arg, func(a, b string) string { return a + b })
+		return w.combine(v, arg, func(a, b string) string { return a + b })
 	case name == "set_file_name":
-		return combine(v, arg, func(a, b string) string { return joinPath(upPath(a), b) })
+		return w.combine(v, arg, func(a, b string) string { return joinPath(upPath(a), b) })
 	case name == "pop":
-		return mapText(v, upPath)
+		return w.mapText(v, upPath)
 	case name == "clear":
 		return []string{""}
 	}
@@ -882,6 +1042,9 @@ func (w *rustWriter) changed(v []string, c int, list bool) []string {
 // given returns what the calls of a function hand to its parameter n.
 func (w *rustWriter) given(name string, n int) []string {
 	var v []string
+	if w.loose[name] {
+		v = notKnown
+	}
 	self := false
 	if fns := w.fns[name]; len(fns) == 1 {
 		self = len(fns[0].params) > 0 && strings.TrimSpace(fns[0].params[0]) == "self"
@@ -902,7 +1065,7 @@ func (w *rustWriter) given(name string, n int) []string {
 			continue
 		}
 		if args := w.args(open); k < len(args) {
-			v = textsOf(v, w.value(args[k]))
+			v = w.textsOf(v, w.value(args[k]))
 		}
 	}
 	return v
@@ -938,8 +1101,8 @@ func (w *rustWriter) after(from, i, end int, v []string) []string {
 			i++
 			continue
 		}
-		if len(v) > 1 && w.is(i, "[") {
-			return nil // one of several
+		if w.is(i, "[") && (len(v) > 1 || strings.Contains(v[0], rustOwn)) {
+			return nil // one of several, or a part of the text
 		}
 		if w.is(i, "[") {
 			i = w.toks[i].match + 1
@@ -966,6 +1129,16 @@ func (w *rustWriter) after(from, i, end int, v []string) []string {
 				return notKnown
 			}
 			return w.value(args[0])
+		}
+		leaves := func() bool { // the closure in the brackets gives nothing back
+			if len(args) == 0 {
+				return false
+			}
+			k := args[0].from
+			if w.is(k, "||") {
+				return w.leaves(rustRange{k + 1, args[0].to})
+			}
+			return w.kind(k) == 'o' && w.is(k, "|") && w.leaves(rustRange{w.toks[k].match + 1, args[0].to})
 		}
 		body := func() []string { // what the closure in the brackets returns
 			if len(args) == 0 {
@@ -994,17 +1167,21 @@ func (w *rustWriter) after(from, i, end int, v []string) []string {
 			return nil
 		case rustSameMethods[name]:
 		case name == "join":
-			v = combine(v, arg(), joinPath)
+			v = w.combine(v, arg(), joinPath)
 		case name == "map" || name == "and_then" || name == "flat_map":
 			v = body()
 		case name == "or_else" || name == "unwrap_or_else":
-			v = textsOf(v, body())
+			if !leaves() {
+				v = w.textsOf(v, w.alternative(body()))
+			}
 		case name == "or" || name == "unwrap_or" || name == "chain":
-			v = textsOf(v, arg())
+			v = w.textsOf(v, w.alternative(arg()))
 		case name == "parent":
-			v = mapText(v, upPath)
+			v = w.mapText(v, upPath)
+		case name == "ancestors":
+			v = notKnown
 		case name == "with_file_name":
-			v = combine(v, arg(), func(a, b string) string { return joinPath(upPath(a), b) })
+			v = w.combine(v, arg(), func(a, b string) string { return joinPath(upPath(a), b) })
 		case rustPickMethods[name]:
 			if len(v) > 1 {
 				return nil
