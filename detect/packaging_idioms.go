@@ -137,10 +137,9 @@ var (
 	chromeSandboxRE = regexp.MustCompile(`(?i)chrome[-_]sandbox|chromeSandbox`)
 )
 
-// loopbackURLRE is a loopback host named as a URL or host:port; anyURLHostRE is any http(s) host.
+// loopbackURLRE is a loopback host named as a URL or host:port.
 var (
 	loopbackURLRE = regexp.MustCompile(`(?:https?://)?(?:localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|0\.0\.0\.0|\[::1\])(?::|/|\b)`)
-	anyURLHostRE  = regexp.MustCompile(`(?i)https?://(?:[^/\s"'` + "`" + `\\?#;|]*@)?(\[[^\]]*\]|[^/\s"'` + "`" + `:\\)\]},;|?#]+)`)
 )
 
 // suppressLoopbackPost reports whether a P-CURL-POST-DATA line only posts to this machine:
@@ -151,7 +150,11 @@ func suppressLoopbackPost(line string) bool {
 	if !loopbackURLRE.MatchString(line) {
 		return false
 	}
-	for _, h := range lineHosts(anyURLHostRE, line) {
+	hosts, sure := lineHosts(line)
+	if !sure {
+		return false
+	}
+	for _, h := range hosts {
 		if !loopbackHostRE.MatchString(h) {
 			return false
 		}
