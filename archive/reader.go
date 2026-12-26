@@ -60,8 +60,13 @@ type reader struct {
 	planned int
 	// faulted says the archive's own fault is already recorded.
 	faulted bool
-	// ownInstall says the npm package's own manifests leave no build for npm to add.
-	ownInstall bool
+	// manifests counts the npm package's own manifests, ruledOut those that leave no build
+	// for npm to add.
+	manifests, ruledOut int
+	// foldersLeft is set once it is recorded that a command's folders were not all followed.
+	foldersLeft bool
+	// ran holds the paths already known to run as code.
+	ran map[string]bool
 	// listing is set while the names looked up are a list, not a command.
 	listing bool
 
@@ -111,6 +116,7 @@ func (r *reader) expired() bool {
 
 func (r *reader) run() {
 	r.marked, r.modules, r.hookSeen = map[string]Group{}, map[string]bool{}, map[Hook]bool{}
+	r.ran = map[string]bool{}
 	r.index()
 	r.archiveNotes()
 	r.resolveLinks()
@@ -555,9 +561,13 @@ func followable(m *member) bool {
 func (r *reader) referred(m *member) []*member {
 	dir := path.Dir(m.rel)
 	var out []*member
+	seen := map[string]bool{}
 	add := func(paths []string) {
 		for _, p := range paths {
-			out = append(out, r.byRel[p]...)
+			if !seen[p] {
+				seen[p] = true
+				out = append(out, r.byRel[p]...)
+			}
 		}
 	}
 	literals(m.content, func(ref string) { add(r.resolve(dir, ref)) })

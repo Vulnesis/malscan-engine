@@ -109,23 +109,86 @@ func tokens(line string) []string {
 // maxCommandDirs is the most folders a command's words are looked up in.
 const maxCommandDirs = 8
 
+// commandDirs are the folders the names in one command are looked up in.
+type commandDirs struct {
+	from string
+	dirs []string
+}
+
+// add takes a folder. It reports false when there is no room left for it.
+func (c *commandDirs) add(d string) bool {
+	if slices.Contains(c.dirs, d) {
+		return true
+	}
+	if len(d) > maxNameBytes || len(c.dirs) >= maxCommandDirs {
+		return false
+	}
+	c.dirs = append(c.dirs, d)
+	return true
+}
+
+// changes adds the folders that the cd and pushd words of one command line lead to, and
+// returns the folder the line ends in. It reports false when a folder had to be left out.
+func (r *reader) changes(c *commandDirs, here string, ws []string) (string, bool) {
+	for i, w := range ws {
+		if i%1024 == 0 && r.expired() {
+			return here, true
+		}
+		if w != "cd" && w != "pushd" || i+1 == len(ws) {
+			continue
+		}
+		at := i + 1
+		// cd takes options such as -P and -- before the folder.
+		for at < len(ws)-1 && len(ws[at]) > 1 && ws[at][0] == '-' {
+			at++
+		}
+		to := ws[at]
+		// Where these lead cannot be told from the text.
+		if to == "" || strings.ContainsAny(to[:1], "/~-$") || strings.Contains(to, "$") {
+			continue
+		}
+		if len(here)+len(to) > maxNameBytes {
+			return here, false
+		}
+		here = path.Join(here, to)
+		if !c.add(here) || !c.add(path.Join(c.from, to)) {
+			return here, false
+		}
+	}
+	return here, true
+}
+
 // command marks the files that a command line, run in dir, names. A name is looked up in dir,
 // in the package's root and in every folder the command changes to. A file named beside an
 // interpreter, or started by its path, is one that runs as code.
 func (r *reader) command(dir, cmd string) {
-	dirs := []string{dir}
-	if dir != "." {
-		dirs = append(dirs, ".")
-	}
-	here := dir
+	c := &commandDirs{from: dir, dirs: []string{dir}}
+	c.add(".")
+	// Read once as written and once as a shell quotes it: a cd can be in either.
+	herePlain, hereQuoted := dir, dir
+	following := true
 	n := 0
+	// A word is looked up once for the folders known, so that a repeated one costs little.
+	type lookup struct {
+		dirs int
+		runs bool
+	}
+	looked := map[string]lookup{}
 	look := func(w string, runs bool) {
-		if len(w) > maxWordBytes || strings.HasPrefix(w, "-") {
+		if n++; n%1024 == 0 && r.expired() {
 			return
 		}
-		for _, p := range r.named(dirs, w, scriptExts) {
+		if r.late || len(w) > maxWordBytes || strings.HasPrefix(w, "-") {
+			return
+		}
+		if l := looked[w]; l.dirs == len(c.dirs) && (l.runs || !runs) {
+			return
+		}
+		looked[w] = lookup{len(c.dirs), runs}
+		for _, p := range r.named(c.dirs, w, scriptExts) {
 			r.mark(p, GroupRun)
-			if runs && !r.listing {
+			if runs && !r.listing && !r.ran[p] {
+				r.ran[p] = true
 				for _, m := range r.byRel[p] {
 					m.exec = true
 				}
@@ -133,30 +196,36 @@ func (r *reader) command(dir, cmd string) {
 		}
 	}
 	for _, line := range strings.Split(commandEnd.Replace(cmd), "\n") {
+		if r.expired() {
+			return
+		}
 		plain, quoted := words(line), tokens(line)
 		runs := slices.ContainsFunc(plain, func(w string) bool { return interpreters[path.Base(w)] || w == "." })
-		for i, w := range quoted {
-			if (w == "cd" || w == "pushd") && i+1 < len(quoted) && len(quoted[i+1]) <= maxLiteralBytes {
-				to := quoted[i+1]
-				here = path.Join(here, to)
-				for _, d := range []string{here, path.Join(dir, to)} {
-					if len(dirs) < maxCommandDirs && !slices.Contains(dirs, d) {
-						dirs = append(dirs, d)
-					}
-				}
+		if following {
+			var okPlain, okQuoted bool
+			herePlain, okPlain = r.changes(c, herePlain, plain)
+			hereQuoted, okQuoted = r.changes(c, hereQuoted, quoted)
+			if following = okPlain && okQuoted; !following {
+				r.leftOut()
 			}
 		}
 		for _, ws := range [][]string{plain, quoted} {
 			for i, w := range ws {
-				if n++; n%1024 == 0 && r.expired() {
-					return
-				}
 				look(w, runs || i == 0 && strings.HasPrefix(w, "./"))
 			}
 		}
 		// A quoted string inside another one is a name too.
 		literals([]byte(line), func(w string) { look(w, runs) })
 	}
+}
+
+// leftOut records, once, that a command changes to more folders than are followed.
+func (r *reader) leftOut() {
+	if r.foldersLeft {
+		return
+	}
+	r.foldersLeft = true
+	r.cov().gap(Gap{Reason: ReasonOverSizeLimit, Detail: "a command changes folder more often than is followed", CanRun: true})
 }
 
 // gypCommandRe is a command that a gyp file has run while npm builds the package.
@@ -238,7 +307,10 @@ func (r *reader) packageJSON(m *member, text []byte) {
 	}
 	r.addHooks(dir, scripts)
 	if root {
-		r.ownInstall = r.ownInstall || hasInstallScript(scripts) || man.GypFile != nil && !*man.GypFile
+		r.manifests++
+		if hasInstallScript(scripts) || man.GypFile != nil && !*man.GypFile {
+			r.ruledOut++
+		}
 	}
 	if !root {
 		return
@@ -304,7 +376,6 @@ func (r *reader) planNPM() {
 	}
 	r.mark("binding.gyp", GroupRun)
 	r.addHooks(".", r.opts.Scripts)
-	r.ownInstall = hasInstallScript(r.opts.Scripts)
 	r.follow(func(m *member, text []byte) {
 		switch base := strings.ToLower(path.Base(m.rel)); {
 		case base == "package.json":
@@ -316,7 +387,10 @@ func (r *reader) planNPM() {
 		}
 	})
 	// With a binding.gyp and no install script of its own, npm runs node-gyp at install.
-	if len(r.byRel["binding.gyp"]) > 0 && !r.ownInstall {
+	// Of two files with one name npm keeps the last, so the build is left out only when every
+	// manifest of the root rules it out; with none, the registry's scripts decide.
+	ruledOut := r.manifests > 0 && r.ruledOut == r.manifests || r.manifests == 0 && hasInstallScript(r.opts.Scripts)
+	if len(r.byRel["binding.gyp"]) > 0 && !ruledOut {
 		r.p.Hooks = append(r.p.Hooks, Hook{"install", "node-gyp rebuild"})
 	}
 	r.mark("index.js", GroupImport)

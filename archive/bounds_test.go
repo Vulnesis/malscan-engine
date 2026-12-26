@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +36,73 @@ func TestPlanningTime(t *testing.T) {
 		if d := time.Since(start); d > 20*time.Second {
 			t.Errorf("%s: %s", name, d)
 		}
+	}
+}
+
+// A command that changes folder without end stays within the time of a Read.
+func TestCommandPlanningTime(t *testing.T) {
+	long := strings.Repeat("cd a ", 512<<10/5)
+	manifest := func(cmd string) string { return `{"scripts":{"install":"` + cmd + `"}}` }
+	for name, files := range map[string][]tf{
+		"hook":           {{name: "package/package.json", body: manifest(long)}},
+		"shell":          {{name: "package/package.json", body: manifest("sh go.sh")}, {name: "package/go.sh", body: long}},
+		"gyp":            {{name: "package/binding.gyp", body: `{"x":"<!(` + long + `)"}`}},
+		"back and forth": {{name: "package/package.json", body: manifest(strings.Repeat("cd a; cd ..; ", 40_000))}},
+		"one name many times": {
+			{name: "package/package.json", body: manifest(strings.Repeat("node x ", 40_000))},
+			{name: "package/x"}, {name: "package/x"}, {name: "package/x"},
+		},
+	} {
+		data := tgz(t, "", files...)
+		start := time.Now()
+		read(t, data, Options{Registry: NPM})
+		if d := time.Since(start); d > 20*time.Second {
+			t.Errorf("%s: %s", name, d)
+		}
+	}
+}
+
+// Every folder a command changes to is followed, or the record says that one was not.
+func TestCommandFolders(t *testing.T) {
+	var many strings.Builder
+	for i := range 9 {
+		fmt.Fprintf(&many, "cd d%d && ", i)
+	}
+	for name, tc := range map[string]struct {
+		cmd      string
+		complete bool
+	}{
+		"in a -c string":       {`sh -c "cd lib && node x.dat"`, true},
+		"in a -c string, semi": {`bash -c 'cd lib; node x.dat'`, true},
+		"after an option":      {`cd -- lib && node x.dat`, true},
+		"too many changes":     {many.String() + "cd ../lib && node x.dat", false},
+	} {
+		manifest, err := json.Marshal(map[string]any{"scripts": map[string]string{"install": tc.cmd}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := read(t, tgz(t, "",
+			tf{name: "package/package.json", body: string(manifest)},
+			tf{name: "package/lib/x.dat", body: "run-marker()"},
+		), Options{Registry: NPM})
+		if p.Coverage.Complete != tc.complete {
+			t.Errorf("%s: coverage %+v", name, p.Coverage)
+		}
+		if tc.complete && !strings.Contains(p.InstallText(), "run-marker()") {
+			t.Errorf("%s: groups %v", name, groups(p))
+		}
+	}
+}
+
+// Of several manifests in the root, one that leaves the build in is enough.
+func TestImplicitGypInstallWithTwoManifests(t *testing.T) {
+	p := read(t, tgz(t, "",
+		tf{name: "x/package.json", body: `{"gypfile":false}`},
+		tf{name: "package/package.json", body: `{}`},
+		tf{name: "package/binding.gyp", body: `{}`},
+	), Options{Registry: NPM})
+	if !strings.Contains(p.InstallText(), "install: node-gyp rebuild") {
+		t.Errorf("install %q", p.InstallText())
 	}
 }
 
@@ -259,7 +327,7 @@ func TestImplicitGypInstall(t *testing.T) {
 		"no script":        {`{}`, nil, "binding.gyp", true},
 		"postinstall only": {`{"scripts":{"postinstall":"node a.js"}}`, nil, "binding.gyp", true},
 		"own install":      {`{"scripts":{"install":"node a.js"}}`, nil, "binding.gyp", false},
-		"own preinstall":   {`{}`, map[string]string{"preinstall": "node a.js"}, "binding.gyp", false},
+		"own preinstall":   {`{}`, map[string]string{"preinstall": "node a.js"}, "binding.gyp", true},
 		"turned off":       {`{"gypfile":false}`, nil, "binding.gyp", false},
 		"not in the root":  {`{}`, nil, "sub/binding.gyp", false},
 	} {
