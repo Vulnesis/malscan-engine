@@ -214,10 +214,13 @@ type lineMatch struct {
 
 var (
 	// urlRe also reads the JSON-escaped form, `https:\/\/name\/path`.
-	urlRe    = regexp.MustCompile("(?i)\\bhttps?:(?://|\\\\/\\\\/)(?:[^\\s'\"`<>)\\]}\\\\]|\\\\/)+")
-	domainRe = regexp.MustCompile(`(?i)\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\b`)
-	ipv4Re   = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
-	ipv6Re   = regexp.MustCompile(`(?i)\b[0-9a-f:]{4,45}\b`)
+	urlRe = regexp.MustCompile("(?i)\\bhttps?:(?://|\\\\/\\\\/)(?:[^\\s'\"`<>)\\]}\\\\]|\\\\/)+")
+	// pathFollows tells "performance.now/x" from "performance.now()" and "performance.now / 1000". It
+	// says nothing about "VB.NET/WinForms".
+	pathFollows = regexp.MustCompile(`^(?::[0-9]+)?/[A-Za-z_~]`)
+	domainRe    = regexp.MustCompile(`(?i)\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\b`)
+	ipv4Re      = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
+	ipv6Re      = regexp.MustCompile(`(?i)\b[0-9a-f:]{4,45}\b`)
 )
 
 // matchLine finds every known-bad indicator referenced in s, deduplicated by
@@ -307,7 +310,7 @@ func (m *Matcher) matchLine(s string, skipIPv4 bool) []lineMatch {
 			continue
 		}
 		dom := strings.TrimSuffix(s[loc[0]:loc[1]], ".")
-		if allow.CodeCall(dom) && !inWebAddress(s, loc[0]) {
+		if allow.CodeCall(dom) && !inWebAddress(s, loc[0]) && (strings.EqualFold(dom, "vb.net") || !pathFollows.MatchString(s[loc[1]:])) {
 			continue
 		}
 		if ind := m.set.LookupDomain(dom); ind != nil {

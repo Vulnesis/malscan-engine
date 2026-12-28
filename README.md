@@ -253,7 +253,6 @@ followed it.
 
 ### What a hit weighs
 
-
 A hit is `ClassEvidence` (it mints) unless something about where it sits says it cannot name a
 host the package talks to. Those hits are still returned, as `ClassContext`: they corroborate
 another finding but never mint alone.
