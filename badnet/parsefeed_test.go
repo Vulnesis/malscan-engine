@@ -644,3 +644,34 @@ func TestParseFeedUnknownFormat(t *testing.T) {
 		}
 	}
 }
+
+// A list of links is read as their hosts. What else stands in a link is no host of the list, and
+// a link on a host that many people share does not mean all of it. Everything beside links is
+// read as before.
+func TestParseFeedMixedReadsTheHostsOfLinks(t *testing.T) {
+	for body, want := range map[string]string{
+		"https://bad-login.top/shop-evil.com/login.html?next=other-site.top#a.top":    "bad-login.top",
+		"HTTPS://Bad-Login.top:8443/a":                                                "bad-login.top",
+		"https://other-site.top@bad-login.top/a":                                      "bad-login.top",
+		"https://bad-login.top?u=other-site.top":                                      "bad-login.top",
+		"https://pastebin.com/raw/AbCd1234\nhttps://bad-login.top/a":                  "bad-login.top",
+		"https://pastebin.com/raw/AbCd1234\npastebin.com dropbox.com bad-login.top":   "bad-login.top",
+		"bad-login.top/shop-evil.com":                                                 "bad-login.top",
+		"hxxps://bad-login.top/shop-evil.com":                                         "bad-login.top",
+		"hxxp[:]//bad-login[.]top/shop-evil.com":                                      "bad-login.top",
+		"https://bucket-a1.s3.amazonaws.com/x https://s3.eu-west-1.amazonaws.com/b/x": "bucket-a1.s3.amazonaws.com",
+		"bad-login.top evil-c2.top;third-evil.top":                                    "bad-login.top evil-c2.top third-evil.top",
+		"1,\"https://bad-login.top/a\",evil-c2.top":                                   "bad-login.top evil-c2.top",
+		"<a href=\"https://bad-login.top/a\">evil-c2.top</a>":                         "bad-login.top evil-c2.top",
+		"evil-c2.top,Possible C2,https://bad-login.top/x https://b-evil.top":          "b-evil.top bad-login.top evil-c2.top",
+	} {
+		p, err := ParseFeed("mixed", body)
+		slices.Sort(p.Domains)
+		if got := strings.Join(p.Domains, " "); err != nil || got != want {
+			t.Errorf("%q: got %q, %v; want %q", body, got, err, want)
+		}
+	}
+	if p, _ := ParseFeed("mixed", "http://203.0.114.9:8080/x.sh\n203.0.114.10\nhxxp://203.0.114.11/a"); len(p.IPs) != 3 {
+		t.Errorf("addresses: %v", p.IPs)
+	}
+}

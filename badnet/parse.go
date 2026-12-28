@@ -101,7 +101,7 @@ func parseFeed(f format, body string) extracted {
 		// fall through to generic token extraction below.
 		fallthrough
 	case fmtMixed:
-		for _, line := range lines(body) {
+		for _, line := range lines(linkHosts(body)) {
 			collectIPs(line, &out, add)
 			for _, d := range domainTokRe.FindAllString(line, -1) {
 				if v := classifyDomain(d); v != "" {
@@ -257,7 +257,8 @@ func classifyDomain(tok string) string {
 	if domainTokRe.FindString(d) != d {
 		return ""
 	}
-	if allow.Domain(d) {
+	// A list that names a host of many users cannot mean all of them.
+	if allow.Domain(d) || allow.SharedHost(d) {
 		return ""
 	}
 	return d
@@ -300,4 +301,28 @@ func stripXML(body string) string {
 	body = strings.ReplaceAll(body, "&gt;", ">")
 	body = strings.ReplaceAll(body, "&amp;", "&")
 	return body
+}
+
+// linkRe is a link in a list, up to what separates it from the next field: with a scheme, also
+// one that somebody made unclickable, or a host with a path.
+var linkRe = regexp.MustCompile(`(?i)(?:\bh(?:tt|xx)ps?(?:://|\[:\]//|\[://\])[^\s,"'<>|]+` +
+	`|(?:[a-z0-9_-]+(?:\.|\[\.\]))+[a-z]{2,63}(?::[0-9]+)?/[^\s,"'<>|]*)`)
+
+var schemeRe = regexp.MustCompile(`(?i)^h(?:tt|xx)ps?(?:://|\[:\]//|\[://\])`)
+
+// linkHosts leaves only the host of each link in body. Any text with a dot reads as a host, and
+// the rest of a link can hold one that has done nothing: https://bad.example/shop.example/login.
+func linkHosts(body string) string {
+	return linkRe.ReplaceAllStringFunc(body, func(link string) string {
+		rest := schemeRe.ReplaceAllString(link, "")
+		if i := strings.IndexAny(rest, `/?#\`); i >= 0 {
+			rest = rest[:i]
+		}
+		host := rest[strings.LastIndex(rest, "@")+1:]
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+
+		return strings.ReplaceAll(host, "[.]", ".")
+	})
 }

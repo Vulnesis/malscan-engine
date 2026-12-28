@@ -506,7 +506,21 @@ var payloadCapableHosts = map[string]bool{
 var sharedHostNames = map[string]bool{
 	"dropbox.com": true, "www.dropbox.com": true, "dl.dropbox.com": true,
 	"dl.dropboxusercontent.com": true, "backblazeb2.com": true, "ntfy.sh": true,
+	// Short links: the host only forwards, and each path is somebody else's.
+	"bit.ly": true, "tinyurl.com": true, "is.gd": true, "clck.ru": true, "tr.ee": true, "u.to": true,
+	"share.google": true, "t.co": true, "goo.gl": true, "ow.ly": true, "rb.gy": true, "cutt.ly": true,
+	"t.ly": true, "rebrand.ly": true, "shorturl.at": true, "1drv.ms": true, "we.tl": true,
+	// Pages, forms, documents and channels that anybody can make.
+	"pastebin.com": true, "forms.gle": true, "docsend.com": true, "t.me": true, "telegra.ph": true,
+	"rentry.co": true, "hastebin.com": true, "paste.ee": true,
+	// Files and buckets, with the owner in the path. A bucket's own host names one tenant.
+	"mega.nz": true, "mediafire.com": true, "files.catbox.moe": true, "ipfs.io": true,
+	"s3.amazonaws.com": true, "storage.googleapis.com": true,
 }
+
+// commonFirstPart is a word that pages of many owners begin with, before the part that names
+// one: pastebin.com/raw/<id>, mega.nz/file/<id>, or a script and its parameter.
+var commonFirstPart = regexp.MustCompile(`^(?:(?:raw|dl|u|s|c|v|p|r|f|api|view|embed|joinchat|file|folder|ipfs|ipns)/|[a-z_]+\.php(?:\?(?:[a-z_]+=?)?)?)+`)
 
 var sharedHostCIDRs = func() []*net.IPNet {
 	var out []*net.IPNet
@@ -530,12 +544,15 @@ var messageHosts = map[string]bool{"hooks.slack.com": true}
 var (
 	accountNumber = regexp.MustCompile(`[0-9]{5,}`)
 	pathParts     = regexp.MustCompile(`[^/]+/`)
+	// s3Host is a region of S3, with the bucket in the path.
+	s3Host = regexp.MustCompile(`^s3[.-][a-z0-9-]+\.amazonaws\.com$`)
 )
 
 // BroadURLPrefix reports whether a URL that starts like prefix can belong to anybody: the host
 // serves many users and the path does not name one. It needs an account number, or an owner and
 // what is theirs (https://github.com/owner/repo/). Below /api/ only the number counts, because
-// every user has the same path there.
+// every user has the same path there. A short link or a paste has one id, and the start of an id
+// is enough when it is long (https://pastebin.com/raw/AbCd1234).
 func BroadURLPrefix(prefix string) bool {
 	_, rest, _ := strings.Cut(prefix, "://")
 	host, path, _ := strings.Cut(rest, "/")
@@ -546,6 +563,11 @@ func BroadURLPrefix(prefix string) bool {
 	}
 	if !many || accountNumber.MatchString(path) {
 		return false
+	}
+	if one := strings.TrimPrefix(host, "www."); sharedHostNames[one] && one != "dropbox.com" && one != "backblazeb2.com" {
+		id, _, whole := strings.Cut(commonFirstPart.ReplaceAllString(path, ""), "/")
+
+		return id == "" || !whole && len(id) < 8
 	}
 	want := 2
 	if messageHosts[host] {
@@ -570,7 +592,7 @@ func SharedHost(value string) bool {
 		}
 		return false
 	}
-	if sharedHostNames[v] {
+	if sharedHostNames[strings.TrimPrefix(v, "www.")] || s3Host.MatchString(v) {
 		return true
 	}
 	// Backblaze B2's download hosts are f000..f999.backblazeb2.com, with the bucket in the

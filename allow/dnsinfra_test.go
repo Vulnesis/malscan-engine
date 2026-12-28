@@ -53,6 +53,8 @@ func TestAuditDNSInfraStaysNarrow(t *testing.T) {
 
 func TestSharedHost(t *testing.T) {
 	for _, v := range []string{"www.dropbox.com", "dropbox.com", "f005.backblazeb2.com", "ntfy.sh",
+		"tinyurl.com", "is.gd", "clck.ru", "tr.ee", "u.to", "share.google", "pastebin.com", "forms.gle",
+		"docsend.com", "t.me", "www.t.me", "bit.ly", "ipfs.io", "mega.nz", "s3.amazonaws.com", "s3.eu-west-1.amazonaws.com",
 		"76.76.21.21", "140.82.121.4", "185.199.108.153", "185.199.111.133"} {
 		if !SharedHost(v) {
 			t.Errorf("SharedHost(%q) = false", v)
@@ -62,7 +64,7 @@ func TestSharedHost(t *testing.T) {
 		}
 	}
 	for _, v := range []string{"evilbucket.s3.us-west-004.backblazeb2.com", "fabc.backblazeb2.com",
-		"dropbox.com.evil.io", "76.76.21.22", "206.189.81.181", "x.vercel.app", "rocket-sense.duckdns.org"} {
+		"dropbox.com.evil.io", "76.76.21.22", "206.189.81.181", "x.vercel.app", "evil.s3.amazonaws.com", "evil.s3.eu-west-1.amazonaws.com", "evil.github.io", "rocket-sense.duckdns.org", "webhook.site"} {
 		if SharedHost(v) {
 			t.Errorf("SharedHost(%q) = true — names a tenant or an unrelated host", v)
 		}

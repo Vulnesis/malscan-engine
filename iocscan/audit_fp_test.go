@@ -253,3 +253,23 @@ func TestExternalIndicatorReplacesSelfSourcedDuplicate(t *testing.T) {
 		t.Fatal("a later self-sourced copy replaced the external one")
 	}
 }
+
+// A short link, paste or channel in a feed counts in full; its host alone does not say whose it is.
+func TestShortLinksAndPastesMatchByPath(t *testing.T) {
+	for host, path := range map[string]string{
+		"tinyurl.com": "/y3evil9", "is.gd": "/Evil9x", "clck.ru": "/3Evil9", "tr.ee": "/Evil9x", "u.to": "/Evil9A",
+		"share.google": "/Evil9xAbCd", "pastebin.com": "/raw/AbCd1234", "forms.gle": "/Evil9xAbCd",
+		"docsend.com": "/view/evil9xabcd", "t.me": "/evil_channel_9", "bit.ly": "/3Evil9x", "ipfs.io": "/ipfs/QmEvil9xAbCd",
+		"mega.nz": "/file/Evil9xAb", "s3.amazonaws.com": "/evil-bucket-9/a.sh", "s3.eu-west-1.amazonaws.com": "/evil-bucket-9/a.sh",
+	} {
+		line := "urllib.request.urlopen(\"https://" + host + path + "\")"
+		both := auditMatcher(host, "https://"+host+path)
+		if len(evidenceLines(both.MatchText("pkg/setup.py", line))) == 0 {
+			t.Errorf("%s: a known link must stay evidence", host)
+		}
+		ev := auditMatcher(host).MatchText("pkg/setup.py", line)
+		if len(ev) == 0 || len(evidenceLines(ev)) != 0 {
+			t.Errorf("%s: %d hits, %d of them evidence; want it recorded only", host, len(ev), len(evidenceLines(ev)))
+		}
+	}
+}

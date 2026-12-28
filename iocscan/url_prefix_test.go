@@ -151,6 +151,16 @@ func TestURLPrefixNamesOneUser(t *testing.T) {
 		"https://hooks.slack.com/services/T0AB/":               0,
 		"https://hooks.slack.com/services/T0AB/B0CD/":          1,
 		"https://www.dropbox.com/s/":                           0,
+		"https://pastebin.com/":                                0,
+		"https://pastebin.com/raw/":                            0,
+		"https://pastebin.com/raw/AbC":                         0,
+		"https://pastebin.com/raw/AbCd1234":                    1,
+		"http://pastebin.com/raw.php?i=":                       0,
+		"http://pastebin.com/raw.php?i=AbCd1234":               1,
+		"https://pastebin.com/api/api_post.php":                0,
+		"https://tinyurl.com/abc":                              0,
+		"https://tinyurl.com/abc/":                             1,
+		"https://t.me/evilchannel":                             1,
 	} {
 		inds, refused, err := parseBundle(patternBundle(`[url:value LIKE '` + prefix + `%']`))
 		if err != nil || len(inds) != want || refused != 1-want {
